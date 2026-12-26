@@ -4,16 +4,14 @@
   "private": true,
   "type": "commonjs",
   "main": "src/index.js",
-  "engines": {
-    "node": ">=22.13"
-  },
+  "engines": { "node": ">=22.13" },
   "scripts": {
     "start": "node src/index.js",
     "register": "node scripts/register-commands.js",
     "test": "node --test tests/*.test.js"
   },
   "dependencies": {
-    "@napi-rs/canvas": "^1.2.1",
+    "@napi-rs/canvas": "^0.1.80",
     "discord.js": "^14.25.1"
   }
 }
