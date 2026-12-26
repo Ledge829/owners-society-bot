@@ -10,13 +10,13 @@ function createInteractionHandler(services) {
 
   const reply = (i, title, body) => i.reply(panel(title, body.slice(0, 3800), { ephemeral: true }));
   const deny = (i, body) => i.reply(panel('Not allowed', body, { emoji: EMOJI.warning, ephemeral: true }));
-  const ownerOnly = (i) => permissions.isOwner(i.guild, i.user.id);
+  const ownerOnly = (i) => permissions.isAdmin(i.guild, i.user.id);
   const usableRole = (i, role) => !role || (role.id !== i.guild.id && !role.managed);
 
   const handlers = {
     async prefix(i) {
       if (i.options.getSubcommand() === 'view') return reply(i, 'Prefix', `Current prefix: \`${guildConfig.get(i.guildId).prefix}\``);
-      if (!ownerOnly(i)) return deny(i, 'Only the server owner can change the prefix.');
+      if (!ownerOnly(i)) return deny(i, 'Only the owner or developer can change the prefix.');
       const value = i.options.getString('value', true);
       try {
         guildConfig.setPrefix(i.guildId, value, i.user.id);
@@ -28,7 +28,7 @@ function createInteractionHandler(services) {
     },
 
     async staffrole(i) {
-      if (!ownerOnly(i)) return deny(i, 'Only the server owner can set the staff role.');
+      if (!ownerOnly(i)) return deny(i, 'Only the owner or developer can set the staff role.');
       const role = i.options.getRole('role', true);
       if (!usableRole(i, role)) return deny(i, 'Choose a normal role, not @everyone or a bot role.');
       guildConfig.setStaffRole(i.guildId, role.id, i.user.id);
@@ -36,7 +36,7 @@ function createInteractionHandler(services) {
     },
 
     async settings(i) {
-      if (!ownerOnly(i)) return deny(i, 'Only the server owner can use settings.');
+      if (!ownerOnly(i)) return deny(i, 'Only the owner or developer can use settings.');
       const action = i.options.getSubcommand();
       if (action === 'censor') guildConfig.set(i.guildId, 'censorSnipes', i.options.getBoolean('enabled', true), i.user.id);
       if (action === 'logchannel') guildConfig.set(i.guildId, 'logChannelId', i.options.getChannel('channel', true).id, i.user.id);
@@ -74,7 +74,7 @@ function createInteractionHandler(services) {
     },
 
     async thresholds(i) {
-      if (!ownerOnly(i)) return deny(i, 'Only the server owner can manage milestones.');
+      if (!ownerOnly(i)) return deny(i, 'Only the owner or developer can manage milestones.');
       const action = i.options.getSubcommand();
       const members = i.options.getInteger('members');
       const role = i.options.getRole('role');
@@ -89,7 +89,7 @@ function createInteractionHandler(services) {
     },
 
     async ticketpanel(i) {
-      if (!ownerOnly(i)) return deny(i, 'Only the server owner can post the panel.');
+      if (!ownerOnly(i)) return deny(i, 'Only the owner or developer can post the panel.');
       await i.channel.send(views.ticketPanel());
       return reply(i, 'Network', 'Panel posted.');
     },

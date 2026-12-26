@@ -27,7 +27,7 @@ Staff actions need the staff role, including for the owner.
 | `,close` (in a ticket) | ticket owner, staff |
 | `/useradd servers`, `/userremove servers` | staff |
 | `/automod …` | owner, developer |
-| `/prefix`, `/staffrole`, `/settings`, `/thresholds`, `/ticketpanel` | owner |
+| `/prefix`, `/staffrole`, `/settings`, `/thresholds`, `/ticketpanel` | owner, developer |
 
 ## Behaviour to know about
 - Closing a ticket removes the member's access and keeps the channel. Delete old ones by hand (Discord caps channels at 500).

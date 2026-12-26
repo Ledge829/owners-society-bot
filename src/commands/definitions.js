@@ -9,13 +9,13 @@ const sub = (builder, name, description, extend = (s) => s) => builder
 
 const prefix = base('prefix', 'View or change the bot prefix');
 sub(prefix, 'view', 'Show the current prefix');
-sub(prefix, 'set', 'Change the prefix (owner)', (s) => s.addStringOption(
+sub(prefix, 'set', 'Change the prefix (owner or developer)', (s) => s.addStringOption(
   (o) => o.setName('value').setDescription('New prefix').setRequired(true).setMaxLength(5)));
 
-const staffrole = base('staffrole', 'Set the staff role (owner)')
+const staffrole = base('staffrole', 'Set the staff role (owner or developer)')
   .addRoleOption((o) => o.setName('role').setDescription('Staff role').setRequired(true));
 
-const settings = base('settings', 'Bot settings (owner)');
+const settings = base('settings', 'Bot settings (owner or developer)');
 sub(settings, 'view', 'Show current settings');
 sub(settings, 'censor', 'Censor blacklisted words in snipes', (s) => s.addBooleanOption(
   (o) => o.setName('enabled').setDescription('On or off').setRequired(true)));
@@ -35,7 +35,7 @@ for (const [name, description] of [['bypass', 'Add a bypass'], ['unbypass', 'Rem
     (o) => o.setName('target').setDescription('User or role').setRequired(true)));
 }
 
-const thresholds = base('thresholds', 'Network milestones (owner)');
+const thresholds = base('thresholds', 'Network milestones (owner or developer)');
 const members = (o) => o.setName('members').setDescription('Member count').setRequired(true).setMinValue(1);
 sub(thresholds, 'list', 'View milestones');
 sub(thresholds, 'add', 'Add a milestone', (s) => s.addIntegerOption(members)
@@ -45,7 +45,7 @@ sub(thresholds, 'change', 'Change a milestone or its role', (s) => s.addIntegerO
   .addRoleOption((o) => o.setName('role').setDescription('New role')));
 sub(thresholds, 'remove', 'Remove a milestone', (s) => s.addIntegerOption(members));
 
-const ticketpanel = base('ticketpanel', 'Post the network ticket button here (owner)');
+const ticketpanel = base('ticketpanel', 'Post the network ticket button here (owner or developer)');
 
 const useradd = base('useradd', 'Staff: add to a network');
 sub(useradd, 'servers', 'Add a verified server', (s) => s
