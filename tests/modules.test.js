@@ -1,0 +1,216 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const Module = require('node:module');
+
+const original = Module._resolveFilename;
+Module._resolveFilename = function resolve(request, ...rest) {
+  if (request === 'discord.js') return path.join(__dirname, 'stubs/discord.js');
+  return original.call(this, request, ...rest);
+};
+
+const { openDatabase } = require('../src/database');
+const { createServices } = require('../src/services/container');
+const { createInteractionHandler } = require('../src/events/interactionCreate');
+const { createMessageHandler } = require('../src/events/messageCreate');
+const { parsePosition, pickDeleter, RETENTION_MS } = require('../src/modules/snipe/service');
+const { extractCodes, lookupInvite } = require('../src/modules/network/invites');
+const commands = require('../src/commands/definitions');
+
+const config = { guildId: 'g', developerId: 'dev', ownerId: null, defaultPrefix: ',' };
+const text = (payload) => JSON.stringify(payload, (k, v) => (v?.data?.calls ? v.data : v));
+
+function world() {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'osb-')), 'bot.db');
+  const db = openDatabase(file);
+  const rendered = [];
+  const services = createServices(config, db, {
+    render: async (input) => { rendered.push(input); return Buffer.from('png'); },
+    pause: 0,
+  });
+  const invites = new Map([
+    ['aaa', { guild: { id: 's1', name: 'Alpha' }, memberCount: 75000 }],
+    ['bbb', { guild: { id: 's2', name: 'Beta' }, memberCount: 40000 }],
+    ['nocount', { guild: { id: 's3', name: 'Gamma' }, memberCount: undefined }],
+  ]);
+  const sent = [];
+  const dms = [];
+  const roleAdds = [];
+  const channel = {
+    id: 'ticket1',
+    isThread: () => false,
+    permissionsFor: () => ({ has: () => true }),
+    send: async (p) => { sent.push(p); return { id: `m${sent.length}` }; },
+    messages: { fetch: async () => ({ edit: async (p) => sent.push(p) }) },
+    permissionOverwrites: { edit: async () => {} },
+    setName: async () => {},
+  };
+  const client = {
+    user: { id: 'bot' },
+    fetchInvite: async (code) => {
+      if (!invites.has(code)) throw Object.assign(new Error('Unknown Invite'), { code: 10006 });
+      return invites.get(code);
+    },
+    users: { fetch: async () => ({ send: async (p) => dms.push(p) }) },
+    channels: { fetch: async () => channel },
+  };
+  const guild = {
+    id: 'g',
+    ownerId: 'boss',
+    channels: { fetch: async () => channel, create: async () => channel },
+    roles: { fetch: async (id) => ({ id, editable: true }) },
+    members: { fetch: async (id) => ({ roles: { add: async (r) => roleAdds.push([id, r.id]) } }) },
+    fetchAuditLogs: async () => ({ entries: new Map() }),
+  };
+  const member = (id, roles = []) => ({ id, displayName: id, roles: { cache: new Map(roles.map((r) => [r, {}])) }, displayAvatarURL: () => 'a' });
+
+  const onInteraction = createInteractionHandler(services);
+  const onMessage = createMessageHandler(services);
+
+  async function click(customId, userId, { roles = [], values } = {}) {
+    const replies = [];
+    const push = async (p) => replies.push(p);
+    await onInteraction({
+      customId, values, guildId: 'g', guild, channel, channelId: channel.id, client,
+      user: { id: userId, username: userId }, member: member(userId, roles),
+      isAutocomplete: () => false, isChatInputCommand: () => false, isButton: () => true, isStringSelectMenu: () => false,
+      reply: push, editReply: push, update: push, followUp: push,
+      deferReply: async () => {}, deferUpdate: async () => {},
+    });
+    return text(replies);
+  }
+
+  let n = 0;
+  async function say(userId, content, extra = {}) {
+    const replies = [];
+    const message = {
+      id: `msg${n += 1}`, guildId: 'g', guild, channel, channelId: channel.id, client, content,
+      author: { id: userId, username: userId, bot: false, displayAvatarURL: () => 'a' },
+      member: member(userId, extra.roles), attachments: new Map(), embeds: [], createdTimestamp: Date.now(),
+      url: `https://discord.com/channels/g/c/${n}`, deletable: true, deleted: false,
+      reply: async (p) => replies.push(p), react: async () => {},
+      delete: async () => { message.deleted = true; },
+      ...extra,
+    };
+    await onMessage(message);
+    return { message, replies: text(replies) };
+  }
+
+  return { db, services, say, click, sent, dms, roleAdds, rendered, invites, client };
+}
+
+test('command definitions build', () => assert.equal(commands.length, 8));
+
+test('automod deletes whole words only and respects bypasses', async () => {
+  const w = world();
+  w.services.automod.addWords('g', 'Bad, worse');
+  assert.equal((await w.say('u', 'this is BAD!')).message.deleted, true);
+  assert.equal((await w.say('u', 'badminton')).message.deleted, false);
+  w.services.automod.addBypass('g', 'role', 'vip');
+  assert.equal((await w.say('u', 'bad', { roles: ['vip'] })).message.deleted, false);
+  assert.equal(w.services.automod.censor('g', 'so bad'), 'so ***');
+  assert.equal(w.services.snipe.nth('ticket1', 1).type, 'automod');
+});
+
+test('snipe records deletes and edits, censors, and expires', async () => {
+  const w = world();
+  const { message } = await w.say('u', 'hello secretword');
+  await w.services.snipeEvents.onDelete(message);
+  w.services.automod.addWords('g', 'secretword');
+  const out = (await w.say('other', ',s')).replies;
+  assert.match(out, /hello \*\*\*/);
+  assert.match(out, /Unknown/);
+  const second = (await w.say('u', 'first version')).message;
+  await w.services.snipeEvents.onUpdate(null, { ...second, content: 'second version' });
+  assert.match((await w.say('other', ',snipe')).replies, /first version[\s\S]*second version/);
+  assert.match((await w.say('other', ',snipe 2')).replies, /hello/);
+  assert.match((await w.say('other', ',snipe 11')).replies, /from 1 to 10/);
+  w.services.snipe.purge(Date.now() + RETENTION_MS + 1000);
+  assert.match((await w.say('other', ',snipe')).replies, /Nothing to snipe/);
+});
+
+test('deletion attribution is conservative and one entry is used once', () => {
+  const now = 100000;
+  const entry = { id: 'e', targetId: 'u', channelId: 'c', executorId: 'mod', createdAt: now - 1000 };
+  const used = new Set();
+  const query = { authorId: 'u', channelId: 'c', now };
+  assert.equal(pickDeleter([{ ...entry, createdAt: now - 60000 }], query, used), null);
+  assert.equal(pickDeleter([entry], query, used), 'mod');
+  assert.equal(pickDeleter([entry], query, used), null);
+  assert.equal(parsePosition(''), 1);
+  assert.equal(parsePosition('0'), null);
+});
+
+test('quote: own text, help, and censoring', async () => {
+  const w = world();
+  w.services.automod.addWords('g', 'rude');
+  w.services.automod.addBypass('g', 'user', 'u');
+  await w.say('u', ',quote "very rude words"');
+  assert.equal(w.rendered[0].text, 'very *** words');
+  assert.match((await w.say('v', ',quote')).replies, /Get your own quote/);
+});
+
+test('invites: parsing, and outages are not treated as invalid', async () => {
+  assert.deepEqual(extractCodes('discord.gg/aaa https://discord.com/invite/b-b discord.gg/aaa'), ['aaa', 'b-b']);
+  const down = { fetchInvite: async () => { throw Object.assign(new Error('x'), { code: 500 }); } };
+  assert.equal((await lookupInvite(down, 'a')).reason, 'unavailable');
+});
+
+test('full network flow: submit, proof, review, role, restart-safe close, invalid invite', async () => {
+  const w = world();
+  const { network } = w.services;
+  w.services.guildConfig.setStaffRole('g', 'staff', 'boss');
+  network.changeThreshold('g', 100000, { roleId: 'role100' }, 'boss');
+  const staff = { roles: ['staff'] };
+
+  await w.click('net:open', 'u');
+  const ticket = network.openTicket('g', 'u');
+  assert.equal(ticket.status, 'collecting');
+  assert.match(await w.click('net:open', 'u'), /already have a ticket/);
+
+  await w.say('stranger', 'discord.gg/bbb');
+  assert.equal(network.submissions(ticket.id).length, 0);
+  await w.say('u', 'discord.gg/aaa discord.gg/bbb discord.gg/nocount discord.gg/dead');
+  assert.equal(network.submissions(ticket.id).length, 3);
+  assert.equal(network.total('g', 'u'), 0);
+
+  assert.match(await w.click(`net:done:${ticket.id}`, 'stranger'), /Only the ticket owner/);
+  await w.click(`net:done:${ticket.id}`, 'u');
+  assert.equal(network.addSubmission(ticket.id, { serverId: 'late' }), 'locked');
+  assert.match(await w.click(`net:proof:${ticket.id}`, 'u'), /at least one screenshot/);
+  await w.say('u', '', { attachments: new Map([['1', { contentType: 'image/png', name: 'p', url: 'x' }]]) });
+  await w.click(`net:proof:${ticket.id}`, 'u');
+  assert.equal(network.ticket(ticket.id).status, 'review');
+
+  assert.match(await w.click(`net:act:${ticket.id}:verify:s1`, 'u'), /Only staff/);
+  await w.click(`net:review:${ticket.id}`, 's', staff);
+  await w.click(`net:act:${ticket.id}:verify:s1`, 's', staff);
+  await w.click(`net:act:${ticket.id}:only:s2`, 's', staff);
+  assert.match(await w.click(`net:act:${ticket.id}:verify:s3`, 's', staff), /No member count/);
+  assert.match(await w.click(`net:act:${ticket.id}:verify:s1`, 's', staff), /already processed/);
+  assert.equal(network.total('g', 'u'), 115000);
+  assert.equal(w.roleAdds.length, 0);
+  await w.click(`net:finish:${ticket.id}`, 's', staff);
+  assert.match(await w.click(`net:finish:${ticket.id}`, 's2', staff), /already been processed/);
+
+  const threshold = network.thresholds('g').find((t) => t.members === 100000);
+  await w.click(`net:role:${ticket.id}`, 's', { ...staff, values: [String(threshold.id)] });
+  assert.deepEqual(w.roleAdds, [['u', 'role100']]);
+
+  assert.equal(network.dueTickets().length, 0);
+  assert.equal(network.dueTickets(Date.now() + 3_600_001).length, 1);
+  w.db.prepare('UPDATE tickets SET close_at=0').run();
+  await w.services.tickets.closeDue(w.client);
+  assert.equal(network.ticket(ticket.id).status, 'closed');
+  assert.match(await w.click(`net:role:${ticket.id}`, 's', staff), /closed/);
+
+  w.invites.delete('aaa');
+  await w.services.checkInvites(w.client, Date.now() + 2 * 86_400_000);
+  assert.equal(network.total('g', 'u'), 40000);
+  assert.equal(network.server('g', 'u', 's1').invalid, 1);
+  assert.equal(w.dms.length, 1);
+});

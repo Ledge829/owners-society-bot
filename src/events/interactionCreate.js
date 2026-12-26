@@ -1,0 +1,158 @@
+'use strict';
+
+const { User, GuildMember } = require('discord.js');
+const { panel, EMOJI } = require('../utils/ui');
+const views = require('../modules/network/views');
+const { extractCodes, lookupInvite } = require('../modules/network/invites');
+
+function createInteractionHandler(services) {
+  const { config, guildConfig, permissions, automod, network, tickets, snipeCommands } = services;
+
+  const reply = (i, title, body) => i.reply(panel(title, body.slice(0, 3800), { ephemeral: true }));
+  const deny = (i, body) => i.reply(panel('Not allowed', body, { emoji: EMOJI.warning, ephemeral: true }));
+  const ownerOnly = (i) => permissions.isOwner(i.guild, i.user.id);
+  const usableRole = (i, role) => !role || (role.id !== i.guild.id && !role.managed);
+
+  const handlers = {
+    async prefix(i) {
+      if (i.options.getSubcommand() === 'view') return reply(i, 'Prefix', `Current prefix: \`${guildConfig.get(i.guildId).prefix}\``);
+      if (!ownerOnly(i)) return deny(i, 'Only the server owner can change the prefix.');
+      const value = i.options.getString('value', true);
+      try {
+        guildConfig.setPrefix(i.guildId, value, i.user.id);
+      } catch (error) {
+        if (error instanceof RangeError) return deny(i, error.message);
+        throw error;
+      }
+      return reply(i, 'Prefix updated', `New prefix: \`${value}\``);
+    },
+
+    async staffrole(i) {
+      if (!ownerOnly(i)) return deny(i, 'Only the server owner can set the staff role.');
+      const role = i.options.getRole('role', true);
+      if (!usableRole(i, role)) return deny(i, 'Choose a normal role, not @everyone or a bot role.');
+      guildConfig.setStaffRole(i.guildId, role.id, i.user.id);
+      return reply(i, 'Staff role updated', `Staff role: <@&${role.id}>`);
+    },
+
+    async settings(i) {
+      if (!ownerOnly(i)) return deny(i, 'Only the server owner can use settings.');
+      const action = i.options.getSubcommand();
+      if (action === 'censor') guildConfig.set(i.guildId, 'censorSnipes', i.options.getBoolean('enabled', true), i.user.id);
+      if (action === 'logchannel') guildConfig.set(i.guildId, 'logChannelId', i.options.getChannel('channel', true).id, i.user.id);
+      if (action === 'ticketcategory') guildConfig.set(i.guildId, 'ticketCategoryId', i.options.getChannel('category', true).id, i.user.id);
+      const s = guildConfig.get(i.guildId);
+      return reply(i, 'Settings', [
+        `Prefix: \`${s.prefix}\``,
+        `Staff role: ${s.staffRoleId ? `<@&${s.staffRoleId}>` : 'not set'}`,
+        `Censor snipes: ${s.censorSnipes ? 'on' : 'off'}`,
+        `Alert channel: ${s.logChannelId ? `<#${s.logChannelId}>` : 'not set'}`,
+        `Ticket category: ${s.ticketCategoryId ? `<#${s.ticketCategoryId}>` : 'not set'}`,
+      ].join('\n'));
+    },
+
+    async automod(i) {
+      if (!permissions.isAdmin(i.guild, i.user.id)) return deny(i, 'Only the owner or developer can configure automod.');
+      const action = i.options.getSubcommand();
+      if (action === 'add' || action === 'remove') {
+        const input = i.options.getString('words', true);
+        const n = action === 'add' ? automod.addWords(i.guildId, input) : automod.removeWords(i.guildId, input);
+        network.audit(i.guildId, i.user.id, `automod.${action}`, { count: n });
+        return reply(i, 'Automod', `${action === 'add' ? 'Added' : 'Removed'} ${n} word(s).`);
+      }
+      if (action === 'list') {
+        const words = automod.words(i.guildId).map((w) => `||${views.safe(w)}||`).join(', ') || 'None';
+        const bypass = automod.bypasses(i.guildId).map((b) => (b.kind === 'user' ? `<@${b.target_id}>` : `<@&${b.target_id}>`)).join(', ') || 'None';
+        return reply(i, 'Automod', `**Blacklist**\n${words.slice(0, 2800)}\n**Bypassed**\n${bypass.slice(0, 800)}`);
+      }
+      const target = i.options.getMentionable('target', true);
+      const isUser = target instanceof User || target instanceof GuildMember;
+      const kind = isUser ? 'user' : 'role';
+      const n = action === 'bypass' ? automod.addBypass(i.guildId, kind, target.id) : automod.removeBypass(i.guildId, kind, target.id);
+      network.audit(i.guildId, i.user.id, `automod.${action}`, { kind, id: target.id });
+      return reply(i, 'Automod', n ? 'Bypass updated.' : 'Nothing changed.');
+    },
+
+    async thresholds(i) {
+      if (!ownerOnly(i)) return deny(i, 'Only the server owner can manage milestones.');
+      const action = i.options.getSubcommand();
+      const members = i.options.getInteger('members');
+      const role = i.options.getRole('role');
+      if (!usableRole(i, role)) return deny(i, 'Choose a normal role.');
+      let ok = true;
+      if (action === 'add') ok = network.addThreshold(i.guildId, members, role?.id ?? null, i.user.id);
+      if (action === 'change') ok = network.changeThreshold(i.guildId, members, { newMembers: i.options.getInteger('new_members'), roleId: role?.id }, i.user.id);
+      if (action === 'remove') ok = network.removeThreshold(i.guildId, members, i.user.id);
+      if (!ok) return deny(i, 'Nothing changed. Check the member count (no duplicates, 25 at most).');
+      const lines = network.thresholds(i.guildId).map((t) => `${views.num(t.members)} → ${t.role_id ? `<@&${t.role_id}>` : 'no role'}`);
+      return reply(i, 'Milestones', lines.join('\n') || 'None');
+    },
+
+    async ticketpanel(i) {
+      if (!ownerOnly(i)) return deny(i, 'Only the server owner can post the panel.');
+      await i.channel.send(views.ticketPanel());
+      return reply(i, 'Network', 'Panel posted.');
+    },
+
+    async useradd(i) {
+      if (!permissions.isStaff(i.guild, i.member)) return deny(i, 'Only staff can manage networks.');
+      const user = i.options.getUser('user', true);
+      if (user.bot) return deny(i, 'Choose a person, not a bot.');
+      const [code] = extractCodes(i.options.getString('invite', true));
+      if (!code) return deny(i, 'That is not a Discord invite link.');
+      await i.deferReply({ flags: 64 });
+      const say = (body) => i.editReply(panel('Network', body));
+      const found = await lookupInvite(i.client, code);
+      if (!found.ok) return say(found.reason === 'invalid' ? 'That invite is invalid or expired.' : 'Discord could not be reached. Try again.');
+      const override = i.options.getInteger('members');
+      const memberCount = override ?? found.memberCount;
+      if (memberCount === null) return say('Discord gave no member count. Run it again with the members option.');
+      const added = network.addServer(i.guildId, user.id, {
+        serverId: found.serverId, name: found.name, inviteCode: code, memberCount, override: override !== null,
+      }, i.user.id);
+      return say(added ? `Added ${views.safe(found.name)}. New total: ${views.num(network.total(i.guildId, user.id))}` : 'That server is already verified for this user.');
+    },
+
+    async userremove(i) {
+      if (!permissions.isStaff(i.guild, i.member)) return deny(i, 'Only staff can manage networks.');
+      const user = i.options.getUser('user', true);
+      const done = network.removeServer(i.guildId, user.id, i.options.getString('server', true), i.user.id);
+      return reply(i, 'Network', done ? `Removed. New total: ${views.num(network.total(i.guildId, user.id))}` : 'That server is not in their network.');
+    },
+  };
+
+  async function autocomplete(i) {
+    if (i.commandName !== 'userremove' || !permissions.isStaff(i.guild, i.member)) return i.respond([]);
+    const userId = i.options.get('user')?.value;
+    const typed = i.options.getFocused().toLowerCase();
+    const list = userId ? network.ownerServers(i.guildId, userId) : [];
+    return i.respond(list.filter((s) => s.name.toLowerCase().includes(typed)).slice(0, 25)
+      .map((s) => ({ name: s.name.slice(0, 100), value: s.server_id })));
+  }
+
+  async function route(i) {
+    if (i.isAutocomplete()) return autocomplete(i);
+    if (i.isChatInputCommand()) return handlers[i.commandName]?.(i);
+    if (i.isButton() || i.isStringSelectMenu()) {
+      const [scope, ...parts] = i.customId.split(':');
+      if (scope === 'snipe') return snipeCommands.button(i, parts);
+      if (scope === 'net') return tickets.component(i, parts);
+    }
+    return undefined;
+  }
+
+  return async function onInteraction(i) {
+    if (i.guildId !== config.guildId) return;
+    try {
+      await route(i);
+    } catch (error) {
+      console.error('Interaction failed:', error);
+      if (!i.isAutocomplete()) {
+        const message = panel('Error', 'Something went wrong. Please try again.', { emoji: EMOJI.warning, ephemeral: true });
+        await (i.deferred || i.replied ? i.followUp(message) : i.reply(message)).catch(() => {});
+      }
+    }
+  };
+}
+
+module.exports = { createInteractionHandler };

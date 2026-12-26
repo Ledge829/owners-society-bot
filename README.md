@@ -1,0 +1,52 @@
+# Owners Society bot
+
+## Setup (Termux)
+1. `pkg install nodejs` (Node 22.13 or newer)
+2. `npm install`
+3. `cp .env.example .env` and fill it in
+4. Developer Portal → Bot: enable **Message Content** and **Server Members** intents
+5. Invite with scopes `bot` and `applications.commands`, with: View Channels, Send Messages, Attach Files,
+   Read Message History, Use External Emojis, Manage Messages, Manage Channels, Manage Roles, View Audit Log
+6. Drag the bot's role **above** the network roles
+7. `npm run register`, then `npm start`
+
+## First-time configuration (server owner)
+1. `/staffrole` — required before tickets work
+2. `/thresholds change members:100000 role:@…` (repeat for 200k, 500k, 1M)
+3. `/settings logchannel`, `/settings ticketcategory` (optional)
+4. `/automod add words: word1, word2`
+5. `/ticketpanel` in the channel where members open tickets
+
+Staff actions need the staff role, including for the owner.
+
+## Commands
+| Command | Who |
+|---|---|
+| `,snipe [1-10]` / `,s` | anyone who can talk in the channel |
+| `,quote "text"` / reply + `,quote` | anyone |
+| `,close` (in a ticket) | ticket owner, staff |
+| `/useradd servers`, `/userremove servers` | staff |
+| `/automod …` | owner, developer |
+| `/prefix`, `/staffrole`, `/settings`, `/thresholds`, `/ticketpanel` | owner |
+
+## Behaviour to know about
+- Closing a ticket removes the member's access and keeps the channel. Delete old ones by hand (Discord caps channels at 500).
+- Message history is kept for 7 days. Bot messages are not recorded. Messages sent while the bot is offline are missed.
+- Member counts are Discord's approximate totals. Invites are re-checked daily.
+- Quote fonts cover Latin, Greek, Cyrillic and emoji among others. For Bengali, CJK etc., add a `.ttf` to
+  `assets/fonts` and add its family name to `FAMILY` in `src/modules/quote/draw.js`.
+
+## Railway
+Attach a Volume (e.g. at `/data`), set `DATABASE_PATH=/data/bot.db` and the other variables, start with `npm start`.
+Run **one** instance. Register commands once with `npm run register`. The health check answers on `PORT`.
+
+## Testing
+`npm test` covers the logic and full flows against a stand-in for discord.js.
+It has **not** been run against real Discord. Check this list on a private test server:
+- [ ] `npm run register` succeeds and commands appear
+- [ ] Automod deletes, `,s` shows it, paging buttons work
+- [ ] Delete as a moderator and as yourself (self-delete shows Unknown)
+- [ ] `,quote "text"` and reply `,quote` produce images
+- [ ] Ticket: open → links → Done → screenshot → Send to staff → Review → Finish → role
+- [ ] `,close`, and restart the bot during the one-hour wait
+- [ ] `/useradd servers`, `/userremove servers`
