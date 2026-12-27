@@ -81,6 +81,11 @@ const MIGRATIONS = [
      id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, asset TEXT NOT NULL, network TEXT NOT NULL,
      address TEXT NOT NULL, label TEXT, created_at INTEGER NOT NULL,
      UNIQUE (user_id, asset, network, address));`,
+
+  `CREATE TABLE brand (guild_id TEXT PRIMARY KEY, color INTEGER, link TEXT, thumbnail BLOB, thumbnail_ext TEXT);
+   CREATE TABLE panels (
+     id INTEGER PRIMARY KEY, guild_id TEXT NOT NULL, data TEXT NOT NULL,
+     created_by TEXT NOT NULL, created_at INTEGER NOT NULL);`,
 ];
 
 function transaction(db, work) {

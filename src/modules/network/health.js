@@ -12,7 +12,9 @@ function createInviteHealth({ network, guildConfig, pause = 2000 }) {
   async function notify(client, row) {
     const message = views.card('Server invite no longer valid', [
       `The invite for **${views.safe(row.name)}** is invalid, so it no longer counts toward your network total.`,
-      'To re-verify: open a network ticket in Owners Society, send a new invite that never expires, and follow the steps.',
+      guildConfig.get(row.guild_id).networkEnabled
+        ? 'To re-verify: open a network ticket in Owners Society, send a new invite that never expires, and follow the steps.'
+        : 'To re-verify: send Owners Society staff a new invite that never expires.',
     ], { emoji: EMOJI.warning });
     try {
       const user = await client.users.fetch(row.owner_id);
@@ -36,7 +38,6 @@ function createInviteHealth({ network, guildConfig, pause = 2000 }) {
     running = true;
     try {
       for (const row of network.staleServers(now - DAY)) {
-        if (!guildConfig.get(row.guild_id).networkEnabled) continue;
         const found = await lookupInvite(client, row.invite_code);
         if (found.ok && found.serverId === row.server_id) {
           network.refreshCount(row, found.memberCount, found.name);

@@ -4,7 +4,8 @@ const {
   AttachmentBuilder, ContainerBuilder, TextDisplayBuilder, MediaGalleryBuilder, MediaGalleryItemBuilder,
   MessageFlags,
 } = require('discord.js');
-const { panel, ACCENT } = require('../../utils/ui');
+const { panel } = require('../../utils/ui');
+const brand = require('../../utils/brand');
 const { quoteRequest, quoteHelp, MAX_QUOTE_LENGTH } = require('../../utils/quoteRequest');
 
 const COOLDOWN_MS = 5000;
@@ -53,14 +54,15 @@ function createQuoteCommands({ automod, render }) {
       return say('The image could not be generated. Try again later.');
     }
 
-    const container = new ContainerBuilder().setAccentColor(ACCENT)
+    const container = new ContainerBuilder()
       .addMediaGalleryComponents(new MediaGalleryBuilder().addItems(
         new MediaGalleryItemBuilder().setURL('attachment://quote.png'),
       ))
       .addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# Get your own: \`${prefix}quote "your text"\``));
+    const files = brand.decorate(container);
     return message.reply({
       components: [container],
-      files: [new AttachmentBuilder(image, { name: 'quote.png' })],
+      files: [new AttachmentBuilder(image, { name: 'quote.png' }), ...files],
       flags: MessageFlags.IsComponentsV2,
     });
   };

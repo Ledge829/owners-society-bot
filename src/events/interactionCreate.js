@@ -3,10 +3,12 @@
 const { User, GuildMember } = require('discord.js');
 const { panel, EMOJI } = require('../utils/ui');
 const views = require('../modules/network/views');
+const brand = require('../utils/brand');
+const { parseColor, isUrl } = require('../modules/sender/format');
 const { extractCodes, lookupInvite } = require('../modules/network/invites');
 
 function createInteractionHandler(services) {
-  const { config, guildConfig, permissions, automod, network, tickets, snipeCommands, walletCommands, afk } = services;
+  const { config, guildConfig, permissions, automod, network, tickets, snipeCommands, walletCommands, afk, sender, brandStore } = services;
 
   const reply = (i, title, body) => i.reply(panel(title, body.slice(0, 3800), { ephemeral: true }));
   const deny = (i, body) => i.reply(panel('Not allowed', body, { emoji: EMOJI.warning, ephemeral: true }));
@@ -99,8 +101,8 @@ function createInteractionHandler(services) {
       const enabled = i.options.getSubcommand() === 'enable';
       guildConfig.set(i.guildId, 'networkEnabled', enabled, i.user.id);
       return reply(i, 'Network', enabled
-        ? 'Network verification is **enabled** again.'
-        : 'Network verification is **frozen**. All data is kept. Use `/network enable` to bring it back.');
+        ? 'Network tickets are **enabled** again.'
+        : 'Network tickets are **frozen**. All data is kept, and `/user servers` and `/userservers` still work. Use `/network enable` to bring tickets back.');
     },
 
     async ticketpanel(i) {
@@ -109,13 +111,51 @@ function createInteractionHandler(services) {
       return reply(i, 'Network', 'Panel posted.');
     },
 
-    async user(i) {
-      const target = i.options.getUser('user') ?? i.user;
-      return i.reply(profileOf(i, target, 0));
+    async userservers(i) {
+      if (!permissions.isStaff(i.guild, i.member)) return deny(i, 'Only staff can manage networks.');
+      return i.options.getSubcommand() === 'add' ? addServer(i) : removeServer(i);
     },
 
-    async useradd(i) {
-      if (!permissions.isStaff(i.guild, i.member)) return deny(i, 'Only staff can manage networks.');
+    embed: (i) => sender.command(i),
+
+    async brand(i) {
+      if (!permissions.isAdmin(i.guild, i.user.id)) return deny(i, 'Only the owner or developer can change the look.');
+      if (i.options.getSubcommand() === 'reset') {
+        brandStore.reset(i.guildId);
+        return reply(i, 'Brand', 'Back to the default look.');
+      }
+      const changes = {};
+      const colour = i.options.getString('color');
+      if (colour !== null) {
+        changes.color = parseColor(colour);
+        if (changes.color === null) return deny(i, 'Use a hex colour like #5865F2.');
+      }
+      const link = i.options.getString('link');
+      if (link !== null) {
+        const full = /^https?:\/\//i.test(link) ? link : `https://${link}`;
+        if (!isUrl(full)) return deny(i, 'That is not a link.');
+        changes.link = full;
+      }
+      const file = i.options.getAttachment('thumbnail');
+      await i.deferReply({ flags: 64 });
+      const done = (title, body) => i.editReply({ ...panel(title, body), flags: 32768 });
+      if (file) {
+        const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }[file.contentType];
+        if (!ext || file.size > 1_000_000) return done('Brand', 'Use a PNG, JPG, GIF or WEBP under 1 MB.');
+        const response = await fetch(file.url, { signal: AbortSignal.timeout(8000) });
+        if (!response.ok) return done('Brand', 'I could not download that image. Try again.');
+        changes.thumbnail = Buffer.from(await response.arrayBuffer());
+        changes.thumbnail_ext = ext;
+      }
+      if (!Object.keys(changes).length) return done('Brand', 'Give a color, thumbnail or link to change.');
+      brandStore.set(i.guildId, changes);
+      network.audit(i.guildId, i.user.id, 'brand.set', { keys: Object.keys(changes) });
+      return done('Brand updated', 'This is how every embed looks now.');
+    },
+
+  };
+
+  async function addServer(i) {
       const user = i.options.getUser('user', true);
       if (user.bot) return deny(i, 'Choose a person, not a bot.');
       const [code] = extractCodes(i.options.getString('invite', true));
@@ -131,26 +171,23 @@ function createInteractionHandler(services) {
         serverId: found.serverId, name: found.name, inviteCode: code, memberCount, override: override !== null,
       }, i.user.id);
       return say(added ? `Added ${views.safe(found.name)}. New total: ${views.num(network.total(i.guildId, user.id))}` : 'That server is already verified for this user.');
-    },
+  }
 
-    async userremove(i) {
-      if (!permissions.isStaff(i.guild, i.member)) return deny(i, 'Only staff can manage networks.');
+  async function removeServer(i) {
       const user = i.options.getUser('user', true);
       const done = network.removeServer(i.guildId, user.id, i.options.getString('server', true), i.user.id);
       return reply(i, 'Network', done ? `Removed. New total: ${views.num(network.total(i.guildId, user.id))}` : 'That server is not in their network.');
-    },
-  };
+  }
 
-  function profileOf(i, target, page) {
+  function profileOf(target, page) {
     return views.profile(
-      target.id, target.displayAvatarURL({ extension: 'png', size: 256 }),
-      network.ownerServers(i.guildId, target.id), network.total(i.guildId, target.id),
-      network.thresholds(i.guildId), page, views.brandOf(i.guild),
+      target.id, target.displayName ?? target.username, target.displayAvatarURL({ extension: 'png', size: 256 }),
+      network.ownerServers(config.guildId, target.id), network.total(config.guildId, target.id), page,
     );
   }
 
   async function autocomplete(i) {
-    if (i.commandName !== 'userremove' || !permissions.isStaff(i.guild, i.member)) return i.respond([]);
+    if (i.commandName !== 'userservers' || !permissions.isStaff(i.guild, i.member)) return i.respond([]);
     const userId = i.options.get('user')?.value;
     const typed = i.options.getFocused().toLowerCase();
     const list = userId ? network.ownerServers(i.guildId, userId) : [];
@@ -158,22 +195,30 @@ function createInteractionHandler(services) {
       .map((s) => ({ name: s.name.slice(0, 100), value: s.server_id })));
   }
 
-  const NETWORK_COMMANDS = new Set(['ticketpanel', 'useradd', 'userremove', 'user']);
-  const PERSONAL = new Set(['setaddy', 'mybal', 'addy', 'afk']);
+  // Freezing only pauses tickets; lookups and staff management keep working.
+  const NETWORK_COMMANDS = new Set(['ticketpanel']);
+  const PERSONAL = new Set(['setaddy', 'mybal', 'addy', 'afk', 'user']);
 
-  /** Wallet and AFK work anywhere; everything else only in the home server. */
+  /** Wallet, AFK and network lookup work anywhere; everything else only in the home server. */
   function isPersonal(i) {
     if (i.isChatInputCommand() || i.isAutocomplete()) return PERSONAL.has(i.commandName);
-    return ['w', 'afk'].includes(i.customId?.split(':')[0]);
+    return ['w', 'afk', 'user'].includes(i.customId?.split(':')[0]);
   }
 
-  const frozen = (i) => i.reply(panel('Network', 'Network verification is paused for now.', { ephemeral: true }));
+  const frozen = (i) => i.reply(panel('Network', 'Network tickets are paused for now.', { ephemeral: true }));
 
   async function route(i) {
     if (isPersonal(i)) {
       if (i.isAutocomplete()) return walletCommands.autocomplete(i);
-      if (i.isChatInputCommand()) return i.commandName === 'afk' ? afk.slash(i) : walletCommands[i.commandName](i);
+      if (i.isChatInputCommand()) {
+        if (i.commandName === 'user') return i.reply(profileOf(i.options.getUser('user') ?? i.user, 0));
+        return i.commandName === 'afk' ? afk.slash(i) : walletCommands[i.commandName](i);
+      }
       const [scope, ...parts] = i.customId.split(':');
+      if (scope === 'user') {
+        const target = await i.client.users.fetch(parts[0]);
+        return i.update({ ...profileOf(target, Number(parts[1])), flags: 32768 });
+      }
       return scope === 'afk' ? afk.button(i, parts) : walletCommands.component(i, parts);
     }
     const networkOn = guildConfig.get(i.guildId).networkEnabled;
@@ -186,14 +231,13 @@ function createInteractionHandler(services) {
       const [scope, ...parts] = i.customId.split(':');
       // Closing stays available so open tickets can be cleared while frozen.
       const closing = ['close', 'confirmclose'].includes(parts[0]);
-      if (!networkOn && (scope === 'user' || (scope === 'net' && !closing))) return frozen(i);
+      if (!networkOn && scope === 'net' && !closing) return frozen(i);
       if (scope === 'snipe') return snipeCommands.button(i, parts);
       if (scope === 'net') return tickets.component(i, parts);
-      if (scope === 'user') {
-        const target = await i.client.users.fetch(parts[0]);
-        return i.update(profileOf(i, target, Number(parts[1])));
-      }
+      if (scope === 'e') return sender.press(i, parts);
+      if (scope === 'eb') return sender.builderAction(i, parts);
     }
+    if (i.isModalSubmit?.() && i.customId.startsWith('eb:')) return sender.builderAction(i, i.customId.split(':').slice(1));
     return undefined;
   }
 

@@ -24,15 +24,16 @@ function createTickets({ config, network, guildConfig, permissions }) {
   async function refreshSummary(channel, ticketId, { repost = false } = {}) {
     const t = network.ticket(ticketId);
     const d = data(t);
-    const payload = views.summary(t, d.servers, d.subs, d.total, d.thresholds, views.brandOf(channel.guild));
+    // Built fresh per request: discord.js adds to the attachments list it is given.
+    const payload = () => views.summary(t, d.servers, d.subs, d.total, d.thresholds);
     const old = t.summary_message_id
       ? await channel.messages.fetch(t.summary_message_id).catch(() => null)
       : null;
     if (old && !repost) {
-      await old.edit(payload);
+      await old.edit(payload());
       return;
     }
-    const sent = await channel.send(payload);
+    const sent = await channel.send(payload());
     network.setSummary(t.id, sent.id);
     await old?.delete().catch(() => {});
   }
@@ -255,7 +256,7 @@ function createTickets({ config, network, guildConfig, permissions }) {
       const messages = {
         ok: 'Saved.',
         locked: 'This submission has already been processed.',
-        'no-count': 'No member count. Add it with /useradd servers and the members option.',
+        'no-count': 'No member count. Add it with /userservers add and the members option.',
         'not-verified': 'That server is not verified.',
         'not-submitted': 'That server was not submitted in this ticket.',
         'already-processed': 'That server was already processed.',

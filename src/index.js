@@ -7,6 +7,8 @@ const { openDatabase } = require('./database');
 const { createServices } = require('./services/container');
 const commandDefinitions = require('./commands/definitions');
 const globalCommands = require('./commands/global');
+const brand = require('./utils/brand');
+const emojis = require('./utils/emojis');
 const { renderQuote } = require('./modules/quote/render');
 const { createInteractionHandler } = require('./events/interactionCreate');
 const { createMessageHandler } = require('./events/messageCreate');
@@ -50,6 +52,11 @@ client.once(Events.ClientReady, (ready) => {
   safely(async () => {
     await ready.application.commands.set(globalCommands);
     console.log(`Registered ${globalCommands.length} global commands.`);
+  })();
+  safely(async () => {
+    const guild = await ready.guilds.fetch(config.guildId);
+    if (guild.vanityURLCode) brand.setDefaultLink(`https://discord.gg/${guild.vanityURLCode}`);
+    await emojis.load(ready, config.guildId);
   })();
   every(30_000, () => tickets.closeDue(ready));
   every(60 * 60_000, () => snipe.purge());

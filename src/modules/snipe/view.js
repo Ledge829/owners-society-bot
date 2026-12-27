@@ -4,7 +4,8 @@ const {
   ContainerBuilder, TextDisplayBuilder, SectionBuilder, ThumbnailBuilder, SeparatorBuilder,
   ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags,
 } = require('discord.js');
-const { ACCENT, EMOJI } = require('../../utils/ui');
+const { EMOJI } = require('../../utils/ui');
+const brand = require('../../utils/brand');
 
 const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 const quote = (text) => (text ? clip(text, 1100).replace(/^/gm, '> ') : '> *(no text)*');
@@ -35,7 +36,7 @@ function snipeView(event, position, total, censor) {
   const embeds = JSON.parse(event.embeds).filter((e) => e.title || e.description);
   if (embeds.length) extra.push(`**Embed** ${clip(censor(embeds.map((e) => e.title || e.description).join(' · ')), 200)}`);
 
-  const container = new ContainerBuilder().setAccentColor(ACCENT)
+  const container = new ContainerBuilder()
     .addSectionComponents(new SectionBuilder()
       .addTextDisplayComponents(new TextDisplayBuilder().setContent(body.join('\n')))
       .setThumbnailAccessory(new ThumbnailBuilder().setURL(event.author_avatar)))
@@ -50,7 +51,8 @@ function snipeView(event, position, total, censor) {
         .setStyle(ButtonStyle.Secondary).setDisabled(position >= total),
     ));
 
-  return { components: [container], flags: MessageFlags.IsComponentsV2 };
+  const frame = brand.decorate(container);
+  return { components: [container], files: frame, attachments: [], flags: MessageFlags.IsComponentsV2 };
 }
 
 module.exports = { snipeView };

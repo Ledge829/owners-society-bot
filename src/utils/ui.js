@@ -3,8 +3,8 @@
 const {
   ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, MessageFlags,
 } = require('discord.js');
+const brand = require('./brand');
 
-const ACCENT = 0x0b0b0d;
 const EMOJI = Object.freeze({
   logo: '<:Ocm:1563423570174935081>',
   warning: '<:Paragon:1558490879696830514>',
@@ -15,15 +15,15 @@ const EMOJI = Object.freeze({
 /** One Components V2 panel, so every module looks alike. */
 function panel(title, body, { emoji = EMOJI.logo, ephemeral = false } = {}) {
   const container = new ContainerBuilder()
-    .setAccentColor(ACCENT)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${emoji} ${title}`))
     .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(body));
+  const files = brand.decorate(container);
 
   const flags = ephemeral
     ? MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral
     : MessageFlags.IsComponentsV2;
-  return { components: [container], flags };
+  return { components: [container], files, attachments: [], flags };
 }
 
-module.exports = { panel, EMOJI, ACCENT };
+module.exports = { panel, EMOJI };

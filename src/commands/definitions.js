@@ -48,25 +48,34 @@ sub(thresholds, 'remove', 'Remove a milestone', (s) => s.addIntegerOption(member
 sub(settings, 'verifiedrole', 'Role for verified owners (1K+)', (s) => s.addRoleOption(
   (o) => o.setName('role').setDescription('Role').setRequired(true)));
 
-const user = base('user', 'Look up members');
-sub(user, 'servers', 'See a verified network', (s) => s.addUserOption(
-  (o) => o.setName('user').setDescription('Leave empty to see your own')));
-
-const network = base('network', 'Freeze or enable network verification (owner or developer)');
-sub(network, 'freeze', 'Turn network verification off and keep the data');
-sub(network, 'enable', 'Turn network verification back on');
+const network = base('network', 'Freeze or enable network tickets (owner or developer)');
+sub(network, 'freeze', 'Turn network tickets off and keep the data');
+sub(network, 'enable', 'Turn network tickets back on');
 
 const ticketpanel = base('ticketpanel', 'Post the network ticket button here (owner or developer)');
 
-const useradd = base('useradd', 'Staff: add to a network');
-sub(useradd, 'servers', 'Add a verified server', (s) => s
+const userservers = base('userservers', 'Staff: manage verified networks');
+sub(userservers, 'add', 'Add a verified server', (s) => s
   .addUserOption((o) => o.setName('user').setDescription('Owner').setRequired(true))
   .addStringOption((o) => o.setName('invite').setDescription('Invite link').setRequired(true))
   .addIntegerOption((o) => o.setName('members').setDescription('Override the member count').setMinValue(1)));
-const userremove = base('userremove', 'Staff: remove from a network');
-sub(userremove, 'servers', 'Remove a verified server', (s) => s
+sub(userservers, 'remove', 'Remove a verified server', (s) => s
   .addUserOption((o) => o.setName('user').setDescription('Owner').setRequired(true))
   .addStringOption((o) => o.setName('server').setDescription('Server').setRequired(true).setAutocomplete(true)));
 
-module.exports = [prefix, staffrole, settings, automod, thresholds, ticketpanel, useradd, userremove, user, network]
+const channelOption = (o) => o.setName('channel').setDescription('Where to send (default: here)')
+  .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement);
+const embed = base('embed', 'Send an embed or message (owner or developer)');
+sub(embed, 'create', 'Build a message with buttons and dropdowns', (s) => s.addChannelOption(channelOption));
+sub(embed, 'json', 'Send from JSON', (s) => s.addChannelOption(channelOption)
+  .addAttachmentOption((o) => o.setName('file').setDescription('A .json file (or leave empty to type it)')));
+
+const brandCommand = base('brand', 'Line colour, link and thumbnail (owner or developer)');
+sub(brandCommand, 'set', 'Change the look of every embed', (s) => s
+  .addStringOption((o) => o.setName('color').setDescription('Line colour, e.g. #5865F2'))
+  .addAttachmentOption((o) => o.setName('thumbnail').setDescription('Thumbnail image (1 MB max)'))
+  .addStringOption((o) => o.setName('link').setDescription('Link shown under the line').setMaxLength(100)));
+sub(brandCommand, 'reset', 'Go back to the default look');
+
+module.exports = [prefix, staffrole, settings, automod, thresholds, ticketpanel, userservers, embed, brandCommand, network]
   .map((command) => command.toJSON());

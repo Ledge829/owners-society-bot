@@ -4,7 +4,8 @@ const {
   ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
   StringSelectMenuBuilder, SectionBuilder, ThumbnailBuilder, MessageFlags,
 } = require('discord.js');
-const { ACCENT, EMOJI } = require('../../utils/ui');
+const { EMOJI } = require('../../utils/ui');
+const brand = require('../../utils/brand');
 const copy = require('./copy');
 const { MIN_MEMBERS } = require('./service');
 
@@ -14,28 +15,28 @@ const safe = (text) => String(text).slice(0, 60).replace(/([*_~`|\\<>@#[\]()])/g
 
 const text = (content) => new TextDisplayBuilder().setContent(content);
 
-/** Every network message: heading, divided blocks, optional thumbnail and brand footer. */
-function card(title, blocks, { rows = [], emoji = EMOJI.logo, ephemeral = false, thumbnail = null, footer = null } = {}) {
-  const container = new ContainerBuilder().setAccentColor(ACCENT);
+/** Every card: heading, divided blocks, optional thumbnail, then the shared line and footer. */
+function card(title, blocks, { rows = [], emoji = EMOJI.logo, ephemeral = false, thumbnail = null } = {}) {
+  const container = new ContainerBuilder();
   const [first = '', ...rest] = blocks;
-  const head = `## ${emoji} ${title}\n${first}`;
-  if (thumbnail) {
+  const head = `## ${emoji ? `${emoji} ` : ''}${title}\n${first}`;
+  const thumb = thumbnail ? brand.thumbnail(thumbnail.fallback) : { url: null, files: [] };
+  if (thumb.url) {
     container.addSectionComponents(new SectionBuilder().addTextDisplayComponents(text(head))
-      .setThumbnailAccessory(new ThumbnailBuilder().setURL(thumbnail)));
+      .setThumbnailAccessory(new ThumbnailBuilder().setURL(thumb.url)));
   } else container.addTextDisplayComponents(text(head));
   for (const block of rest) {
     container.addSeparatorComponents(new SeparatorBuilder()).addTextDisplayComponents(text(block));
   }
-  if (footer) container.addSeparatorComponents(new SeparatorBuilder()).addTextDisplayComponents(text(footer));
   for (const actions of rows) container.addActionRowComponents(actions);
+  const files = [...(thumb.url ? thumb.files : []), ...brand.decorate(container)];
   const flags = ephemeral ? MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral : MessageFlags.IsComponentsV2;
-  return { components: [container], flags };
+  return { components: [container], files, attachments: [], flags };
 }
 
-/** Thumbnail and footer taken from the server itself. */
+/** Server icon, used when no thumbnail has been set with /brand. */
 function brandOf(guild) {
-  const link = guild.vanityURLCode ? ` · discord.gg/${guild.vanityURLCode}` : '';
-  return { thumbnail: guild.iconURL?.({ extension: 'png', size: 256 }) ?? null, footer: `-# ${EMOJI.logo} ${copy.brand}${link}` };
+  return { thumbnail: { fallback: guild?.iconURL?.({ extension: 'png', size: 256 }) ?? null } };
 }
 
 const row = (...items) => new ActionRowBuilder().addComponents(...items);
@@ -93,7 +94,7 @@ function opening(ticketId, ownerId, staffRoleId, thresholds, verifiedRoleId, bra
 }
 
 /** The live "Servers Listed" message. Verified and pending stay visibly separate. */
-function summary(ticket, servers, subs, total, thresholds, brand) {
+function summary(ticket, servers, subs, total, thresholds) {
   const open = ticket.status === 'collecting';
   const pending = subs.filter((s) => s.status === 'pending');
   const combined = total + pending.reduce((n, s) => n + (s.member_count ?? 0), 0);
@@ -106,7 +107,6 @@ function summary(ticket, servers, subs, total, thresholds, brand) {
     combined < MIN_MEMBERS ? `${EMOJI.warning} ${num(MIN_MEMBERS - combined)} more members needed to submit.` : progress(combined, thresholds),
   ].join('\n'));
   return card(copy.listTitle, blocks, {
-    footer: brand.footer,
     rows: [row(
       button(`net:done:${ticket.id}`, open ? 'Done' : 'Submission locked', ButtonStyle.Success, !open),
       button(`net:remove:${ticket.id}`, 'Remove Server', ButtonStyle.Secondary, !open || !pending.length),
@@ -128,23 +128,21 @@ function proofRequest(ticket) {
   });
 }
 
+const inviteLine = (s) => `- ${safe(s.name)}\nhttps://discord.gg/${s.invite_code}${s.invalid ? '\n(invalid)' : ''}`;
+
 /** /user servers: anyone's verified network, ten per page. */
-function profile(userId, avatar, servers, total, thresholds, page, brand) {
+function profile(userId, name, avatar, servers, total, page) {
   const pages = Math.max(1, Math.ceil(servers.length / 10));
   const current = Math.min(Math.max(page, 0), pages - 1);
-  const reached = thresholds.filter((t) => t.members <= total).pop();
-  const counted = servers.filter((s) => !s.invalid).length;
   const blocks = [
-    `<@${userId}>\n**${num(total)}** verified members across **${counted}** server(s)${reached ? `\nMilestone: **${short(reached.members)}**` : ''}`,
-    listing(servers.slice(current * 10, current * 10 + 10).map(serverLine), 'No verified servers yet.'),
+    listing(servers.slice(current * 10, current * 10 + 10).map(inviteLine), 'No verified servers yet.'),
+    `### Total Network\n**${num(total)}** Members`,
   ];
-  const next = progress(total, thresholds);
-  if (next) blocks.push(next);
   const rows = pages > 1 ? [row(
     button(`user:${userId}:${current - 1}`, 'Previous', ButtonStyle.Secondary, current === 0),
     button(`user:${userId}:${current + 1}`, `Next (${current + 1}/${pages})`, ButtonStyle.Secondary, current >= pages - 1),
   )] : [];
-  return card('Verified Network', blocks, { thumbnail: avatar, footer: brand.footer, rows });
+  return card(`${safe(name)}'s Network`, blocks, { emoji: '', thumbnail: { fallback: avatar }, rows });
 }
 
 function staffReview(ticket, staffRoleId, subs, total) {

@@ -5,30 +5,36 @@ const {
 } = require('discord.js');
 const views = require('../network/views');
 const { EMOJI } = require('../../utils/ui');
+const emojis = require('../../utils/emojis');
 const { NETWORKS, TOKENS, MENU, assetOf, labelOf, isLive, addressError } = require('./chains');
 
-const BRAND = `-# ${EMOJI.logo} Owners Society · Wallet Vault`;
+/** Adds the coin emoji to a select option when the bot can find it. */
+const withCoin = (option, asset) => {
+  const emoji = emojis.coin(asset);
+  return emoji ? { ...option, emoji: { id: emoji.id, name: emoji.name } } : option;
+};
+const coinOf = (network) => NETWORKS[network].coin;
 const usd = (n) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const plain = (text) => views.safe(text ?? '');
 const edit = (payload) => ({ ...payload, flags: MessageFlags.IsComponentsV2 });
 
 function createWalletCommands({ wallets, value }) {
-  const card = (title, blocks, options = {}) => views.card(title, blocks, { footer: BRAND, ...options });
+  const card = (title, blocks, options = {}) => views.card(title, blocks, options);
   const notice = (body) => card('Wallet Vault', [body], { ephemeral: true });
   const menu = (id, placeholder, options) => views.row(
     new StringSelectMenuBuilder().setCustomId(id).setPlaceholder(placeholder).addOptions(options),
   );
-  const walletOptions = (list) => list.map((w) => ({
+  const walletOptions = (list) => list.map((w) => withCoin({
     label: labelOf(w).slice(0, 90),
     value: String(w.id),
     description: `${w.label ? `${w.label} · ` : ''}${w.address.slice(0, 8)}…${w.address.slice(-6)}`.slice(0, 100),
-  }));
+  }, w.asset));
 
   function manager(userId) {
     const saved = wallets.list(userId);
     const rows = [menu('w:add', 'Choose a crypto and network to add', MENU.map((key) => (TOKENS[key]
-      ? { label: `${key} · choose network`, value: key, description: `Save ${key} on any supported network` }
-      : { label: NETWORKS[key].name, value: key, description: key === 'custom' ? 'Any other public address' : `${NETWORKS[key].coin} on ${NETWORKS[key].name}` })))];
+      ? withCoin({ label: `${key} · choose network`, value: key, description: `Save ${key} on any supported network` }, key)
+      : withCoin({ label: NETWORKS[key].name, value: key, description: key === 'custom' ? 'Any other public address' : `${coinOf(key)} on ${NETWORKS[key].name}` }, coinOf(key)))))];
     if (saved.length) rows.push(menu('w:remove', 'Remove a saved wallet', walletOptions(saved)));
     return card('Manage Your Wallets', [
       `Add a network for live balances, or **Custom** for any other public address.\n${EMOJI.warning} **Never enter a seed phrase or private key.**`,
@@ -39,8 +45,8 @@ function createWalletCommands({ wallets, value }) {
     return card(`Add ${asset}`, [`Choose the network that holds your ${asset}.`], {
       ephemeral: true,
       rows: [
-        menu('w:token', `Choose a network for ${asset}`, Object.keys(TOKENS[asset]).map((key) => (
-          { label: NETWORKS[key].name, value: `${asset}:${key}`, description: `${asset} on ${NETWORKS[key].name}` }))),
+        menu('w:token', `Choose a network for ${asset}`, Object.keys(TOKENS[asset]).map((key) => withCoin(
+          { label: NETWORKS[key].name, value: `${asset}:${key}`, description: `${asset} on ${NETWORKS[key].name}` }, coinOf(key)))),
         views.row(views.button('w:back', 'Back')),
       ],
     });
@@ -82,7 +88,7 @@ function createWalletCommands({ wallets, value }) {
   }
 
   function addressCard(wallet, extra = [], options = {}) {
-    return card(labelOf(wallet), [
+    return card(`${emojis.tag(wallet.asset)}${labelOf(wallet)}`, [
       `${wallet.label ? `**${plain(wallet.label)}**\n` : ''}\`\`\`\n${wallet.address}\n\`\`\``, ...extra,
     ], options);
   }
@@ -125,7 +131,7 @@ function createWalletCommands({ wallets, value }) {
         if (problem) return i.reply(notice(problem));
         const label = i.fields.getTextInputValue('label').trim();
         if (!wallets.save(i.user.id, { asset, network, address, label })) return i.reply(notice('You have 25 wallets. Remove one first.'));
-        return i.reply(notice(`Saved **${asset} · ${NETWORKS[network].name}**\n\`${address}\``));
+        return i.reply(notice(`Saved ${emojis.tag(asset)}**${asset} · ${NETWORKS[network].name}**\n\`${address}\``));
       }
       if (action === 'remove') {
         const done = wallets.remove(i.user.id, i.values[0]);

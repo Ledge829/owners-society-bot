@@ -13,12 +13,17 @@ const { createWalletStore } = require('../modules/wallet/store');
 const { createBalances } = require('../modules/wallet/balances');
 const { createWalletCommands } = require('../modules/wallet/commands');
 const { createAfk } = require('../modules/afk');
+const brand = require('../utils/brand');
+const { createBrandStore } = require('./brandStore');
+const { createSender } = require('../modules/sender');
 const { createInviteHealth } = require('../modules/network/health');
 
 /** Builds every module once. The renderer is passed in so tests can replace it. */
 function createServices(config, db, { render, pause, fetchImpl }) {
   const guildConfig = createGuildConfig(db, config.defaultPrefix);
   const s = { config, db, guildConfig, permissions: createPermissions(config, guildConfig) };
+  s.brandStore = createBrandStore(db);
+  brand.configure(() => s.brandStore.get(config.guildId));
   s.automod = createAutomod(db);
   s.snipe = createSnipeStore(db);
   s.network = createNetwork(db);
@@ -32,6 +37,7 @@ function createServices(config, db, { render, pause, fetchImpl }) {
   s.wallets = createWalletStore(db);
   s.walletCommands = createWalletCommands({ wallets: s.wallets, value: createBalances({ fetchImpl }) });
   s.afk = createAfk({ db, automod: s.automod, guildId: config.guildId });
+  s.sender = createSender(s);
   return s;
 }
 

@@ -13,6 +13,9 @@ module.exports = [
   base('mybal', 'See your wallet balances'),
   base('addy', 'Share one of your saved addresses')
     .addStringOption((o) => o.setName('wallet').setDescription('Which wallet').setRequired(true).setAutocomplete(true)),
+  base('user', 'Look up members')
+    .addSubcommand((s) => s.setName('servers').setDescription('See a verified network')
+      .addUserOption((o) => o.setName('user').setDescription('Leave empty to see your own'))),
   base('afk', 'Set yourself as away')
     .addStringOption((o) => o.setName('reason').setDescription('Why you are away').setMaxLength(200)),
 ].map((command) => command.toJSON());
