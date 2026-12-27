@@ -2,22 +2,40 @@
 
 const {
   ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
-  StringSelectMenuBuilder, MessageFlags,
+  StringSelectMenuBuilder, SectionBuilder, ThumbnailBuilder, MessageFlags,
 } = require('discord.js');
 const { ACCENT, EMOJI } = require('../../utils/ui');
+const copy = require('./copy');
+const { MIN_MEMBERS } = require('./service');
 
 const PAGE = 25;
 const num = (n) => n.toLocaleString('en-US');
 const safe = (text) => String(text).slice(0, 60).replace(/([*_~`|\\<>@#[\]()])/g, '\\$1');
 
-function card(title, blocks, { rows = [], emoji = EMOJI.logo, ephemeral = false } = {}) {
-  const container = new ContainerBuilder().setAccentColor(ACCENT)
-    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${emoji} ${title}`))
-    .addSeparatorComponents(new SeparatorBuilder());
-  for (const block of blocks) container.addTextDisplayComponents(new TextDisplayBuilder().setContent(block));
-  for (const row of rows) container.addActionRowComponents(row);
+const text = (content) => new TextDisplayBuilder().setContent(content);
+
+/** Every network message: heading, divided blocks, optional thumbnail and brand footer. */
+function card(title, blocks, { rows = [], emoji = EMOJI.logo, ephemeral = false, thumbnail = null, footer = null } = {}) {
+  const container = new ContainerBuilder().setAccentColor(ACCENT);
+  const [first = '', ...rest] = blocks;
+  const head = `## ${emoji} ${title}\n${first}`;
+  if (thumbnail) {
+    container.addSectionComponents(new SectionBuilder().addTextDisplayComponents(text(head))
+      .setThumbnailAccessory(new ThumbnailBuilder().setURL(thumbnail)));
+  } else container.addTextDisplayComponents(text(head));
+  for (const block of rest) {
+    container.addSeparatorComponents(new SeparatorBuilder()).addTextDisplayComponents(text(block));
+  }
+  if (footer) container.addSeparatorComponents(new SeparatorBuilder()).addTextDisplayComponents(text(footer));
+  for (const actions of rows) container.addActionRowComponents(actions);
   const flags = ephemeral ? MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral : MessageFlags.IsComponentsV2;
   return { components: [container], flags };
+}
+
+/** Thumbnail and footer taken from the server itself. */
+function brandOf(guild) {
+  const link = guild.vanityURLCode ? ` · discord.gg/${guild.vanityURLCode}` : '';
+  return { thumbnail: guild.iconURL?.({ extension: 'png', size: 256 }) ?? null, footer: `-# ${EMOJI.logo} ${copy.brand}${link}` };
 }
 
 const row = (...items) => new ActionRowBuilder().addComponents(...items);
@@ -43,44 +61,90 @@ const verifiedLines = (servers) => servers.map(
   (s) => `${EMOJI.forward} **${safe(s.name)}** · ${countText(s.member_count)}${s.invalid ? ' · (invalid)' : ''}`,
 );
 
+const short = (n) => (n >= 1e6 ? `${n / 1e6}M` : n >= 1e3 ? `${n / 1e3}K` : String(n));
+
 function progress(total, thresholds) {
   const next = thresholds.find((t) => t.members > total);
-  const reached = thresholds.filter((t) => t.members <= total).pop();
-  return [
-    `**Verified Network Members:** ${num(total)}`,
-    `**Reached milestone:** ${reached ? num(reached.members) : 'None yet'}`,
-    next ? `**Next milestone:** ${num(next.members)}\n**Progress:** ${num(total)} / ${num(next.members)}` : '**All milestones reached**',
-  ].join('\n');
+  if (!next) return thresholds.length ? '**All network milestones reached**' : '';
+  const filled = Math.min(10, Math.floor((total / next.members) * 10));
+  return `**Next milestone: ${short(next.members)}**\n${'▰'.repeat(filled)}${'▱'.repeat(10 - filled)}  ${num(total)} / ${num(next.members)}`;
 }
 
-function ticketPanel() {
-  return card('Network Verification', ['Verify the servers you own, co-own or manage.'], {
-    rows: [row(button('net:open', 'Open ticket', ButtonStyle.Primary))],
+const link = (code) => (code ? ` (\`discord.gg/${code}\`)` : '');
+const serverLine = (s) => `${EMOJI.forward} **${safe(s.name)}** — ${s.member_count === null ? 'count unavailable' : `${num(s.member_count)} members`}${link(s.invite_code)}${s.invalid ? ' **(invalid)**' : ''}`;
+
+function ticketPanel(brand) {
+  return card(copy.panelTitle, [copy.panelBody], {
+    ...brand,
+    rows: [row(button('net:open', 'Verify My Network', ButtonStyle.Primary))],
   });
 }
 
-function opening(ownerId, staffRoleId, thresholds) {
-  const milestones = thresholds.map((t) => `${num(t.members)}${t.role_id ? ` — <@&${t.role_id}>` : ''}`).join('\n') || 'None configured';
-  return card('Network Verification', [
-    `<@${ownerId}> · <@&${staffRoleId}>`,
-    '1. Send the invite links of your servers here. Use links that never expire.\n2. Press **Done** below.\n3. Upload screenshots proving your role or ownership.\n4. Staff review your submission.',
-    `**Network milestones**\n${milestones}`,
-  ]);
+function opening(ticketId, ownerId, staffRoleId, thresholds, verifiedRoleId, brand) {
+  const roles = [
+    `${EMOJI.forward} ${verifiedRoleId ? `<@&${verifiedRoleId}>` : '**Verified**'} — ${short(MIN_MEMBERS)}+`,
+    ...thresholds.map((t) => `${EMOJI.forward} ${t.role_id ? `<@&${t.role_id}>` : `**${short(t.members)} milestone**`} — ${short(t.members)}+`),
+  ].join('\n');
+  return card(copy.openTitle, [
+    `<@${ownerId}> · <@&${staffRoleId}>\n\n${copy.openIntro(num(MIN_MEMBERS))}\n\n${copy.openHow}\n\n${copy.openNext}`,
+    `**${copy.rolesTitle}**\n${roles}\n-# Roles are granted by staff.`,
+    `**${copy.buttonsTitle}**\n${copy.buttons.map((b) => `- ${b}`).join('\n')}`,
+  ], { ...brand, rows: [row(button(`net:close:${ticketId}`, 'Close', ButtonStyle.Danger))] });
 }
 
-function summary(ticket, servers, subs, total, thresholds) {
+/** The live "Servers Listed" message. Verified and pending stay visibly separate. */
+function summary(ticket, servers, subs, total, thresholds, brand) {
   const open = ticket.status === 'collecting';
-  return card('Your Network', [
-    `**Verified servers**\n${listing(verifiedLines(servers), 'No verified servers yet.')}`,
-    progress(total, thresholds),
-    `**Pending (not counted)**\n${listing(subs.map((s) => `${safe(s.name)} · ${countText(s.member_count)}`), 'Send an invite link to add a server.')}`,
-  ], { rows: [row(button(`net:done:${ticket.id}`, open ? 'Done' : 'Submission locked', ButtonStyle.Primary, !open))] });
+  const pending = subs.filter((s) => s.status === 'pending');
+  const combined = total + pending.reduce((n, s) => n + (s.member_count ?? 0), 0);
+  const blocks = [];
+  if (servers.length) blocks.push(`**Already verified**\n${listing(servers.map(serverLine), '')}`);
+  blocks.push(`**Awaiting review**\n${listing(pending.map(serverLine), copy.listEmpty)}`);
+  blocks.push([
+    `### Combined Total\n**${num(combined)}** members`,
+    `-# Verified: ${num(total)} · Awaiting review: ${num(combined - total)}`,
+    combined < MIN_MEMBERS ? `${EMOJI.warning} ${num(MIN_MEMBERS - combined)} more members needed to submit.` : progress(combined, thresholds),
+  ].join('\n'));
+  return card(copy.listTitle, blocks, {
+    footer: brand.footer,
+    rows: [row(
+      button(`net:done:${ticket.id}`, open ? 'Done' : 'Submission locked', ButtonStyle.Success, !open),
+      button(`net:remove:${ticket.id}`, 'Remove Server', ButtonStyle.Secondary, !open || !pending.length),
+    )],
+  });
+}
+
+function removeMenu(ticketId, pending) {
+  return card('Remove Server', ['Pick the server to take off your list.'], {
+    ephemeral: true,
+    rows: [row(new StringSelectMenuBuilder().setCustomId(`net:drop:${ticketId}`).setPlaceholder('Choose a server')
+      .addOptions(pending.slice(0, 25).map((s) => ({ label: s.name.slice(0, 90), value: s.server_id }))))],
+  });
 }
 
 function proofRequest(ticket) {
-  return card('Proof required', [
-    'Upload screenshots showing your role or ownership in **each** submitted server, then press the button.',
-  ], { rows: [row(button(`net:proof:${ticket.id}`, 'Send to staff', ButtonStyle.Primary))] });
+  return card(copy.proofTitle, [copy.proofBody], {
+    rows: [row(button(`net:proof:${ticket.id}`, 'Send to Staff', ButtonStyle.Primary))],
+  });
+}
+
+/** /user servers: anyone's verified network, ten per page. */
+function profile(userId, avatar, servers, total, thresholds, page, brand) {
+  const pages = Math.max(1, Math.ceil(servers.length / 10));
+  const current = Math.min(Math.max(page, 0), pages - 1);
+  const reached = thresholds.filter((t) => t.members <= total).pop();
+  const counted = servers.filter((s) => !s.invalid).length;
+  const blocks = [
+    `<@${userId}>\n**${num(total)}** verified members across **${counted}** server(s)${reached ? `\nMilestone: **${short(reached.members)}**` : ''}`,
+    listing(servers.slice(current * 10, current * 10 + 10).map(serverLine), 'No verified servers yet.'),
+  ];
+  const next = progress(total, thresholds);
+  if (next) blocks.push(next);
+  const rows = pages > 1 ? [row(
+    button(`user:${userId}:${current - 1}`, 'Previous', ButtonStyle.Secondary, current === 0),
+    button(`user:${userId}:${current + 1}`, `Next (${current + 1}/${pages})`, ButtonStyle.Secondary, current >= pages - 1),
+  )] : [];
+  return card('Verified Network', blocks, { thumbnail: avatar, footer: brand.footer, rows });
 }
 
 function staffReview(ticket, staffRoleId, subs, total) {
@@ -124,13 +188,15 @@ function console_(ticket, subs, servers, total, { page = 0, selected = null, not
   ], { rows, ephemeral: true });
 }
 
-function result(ticket, total, thresholds, staffRoleId) {
+function result(ticket, total, thresholds, staffRoleId, verifiedRoleId) {
   const eligible = thresholds.filter((t) => t.members <= total);
   const withRole = thresholds.filter((t) => t.role_id);
+  const options = withRole.map((t) => ({ label: `${short(t.members)} milestone`, value: String(t.id), description: t.members <= total ? 'Eligible' : 'Exception (below threshold)' }));
+  if (verifiedRoleId) options.unshift({ label: 'Verified', value: 'verified', description: total >= MIN_MEMBERS ? 'Eligible' : 'Exception (below 1K)' });
   const rows = [];
-  if (ticket.role_step && withRole.length) {
+  if (ticket.role_step && options.length) {
     rows.push(row(new StringSelectMenuBuilder().setCustomId(`net:role:${ticket.id}`).setPlaceholder('Staff: assign a network role')
-      .addOptions(withRole.map((t) => ({ label: `${num(t.members)} milestone`, value: String(t.id), description: t.members <= total ? 'Eligible' : 'Exception (below threshold)' })))));
+      .addOptions(options)));
   }
   return card('Review complete', [
     `<@${ticket.owner_id}>`,
@@ -141,5 +207,6 @@ function result(ticket, total, thresholds, staffRoleId) {
 }
 
 module.exports = {
-  card, row, button, ticketPanel, opening, summary, proofRequest, staffReview, console_, result, num, safe,
+  card, row, button, brandOf, ticketPanel, opening, summary, removeMenu, proofRequest, staffReview, console_,
+  result, profile, num, safe,
 };

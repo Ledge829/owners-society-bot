@@ -2,6 +2,7 @@
 
 const { ChannelType, PermissionFlagsBits: P, ButtonStyle, OverwriteType, MessageFlags } = require('discord.js');
 const views = require('./views');
+const { MIN_MEMBERS } = require('./service');
 const { extractCodes, lookupInvite } = require('./invites');
 const { EMOJI } = require('../../utils/ui');
 
@@ -19,17 +20,21 @@ function createTickets({ config, network, guildConfig, permissions }) {
     thresholds: network.thresholds(t.guild_id),
   });
 
-  async function refreshSummary(channel, ticketId) {
+  /** repost moves the list to the bottom of the chat; otherwise it is edited in place. */
+  async function refreshSummary(channel, ticketId, { repost = false } = {}) {
     const t = network.ticket(ticketId);
     const d = data(t);
-    const payload = views.summary(t, d.servers, d.subs, d.total, d.thresholds);
-    try {
-      const message = await channel.messages.fetch(t.summary_message_id);
-      await message.edit(payload);
-    } catch {
-      const sent = await channel.send(payload);
-      network.setSummary(t.id, sent.id);
+    const payload = views.summary(t, d.servers, d.subs, d.total, d.thresholds, views.brandOf(channel.guild));
+    const old = t.summary_message_id
+      ? await channel.messages.fetch(t.summary_message_id).catch(() => null)
+      : null;
+    if (old && !repost) {
+      await old.edit(payload);
+      return;
     }
+    const sent = await channel.send(payload);
+    network.setSummary(t.id, sent.id);
+    await old?.delete().catch(() => {});
   }
 
   async function open(interaction) {
@@ -64,10 +69,11 @@ function createTickets({ config, network, guildConfig, permissions }) {
         ],
       });
       network.attachChannel(id, channel.id);
-      await channel.send({
-        ...views.opening(user.id, settings.staffRoleId, network.thresholds(guild.id)),
+      const intro = await channel.send({
+        ...views.opening(id, user.id, settings.staffRoleId, network.thresholds(guild.id), settings.verifiedRoleId, views.brandOf(guild)),
         allowedMentions: { users: [user.id], roles: [settings.staffRoleId] },
       });
+      await intro.pin?.().catch(() => {});
       await refreshSummary(channel, id);
     } catch (error) {
       console.error('Ticket creation failed:', error);
@@ -113,7 +119,7 @@ function createTickets({ config, network, guildConfig, permissions }) {
       else if (status === 'full') problems.push('This ticket has the maximum number of servers.');
       else if (status === 'locked') return;
     }
-    if (added) await refreshSummary(message.channel, ticket.id);
+    if (added) await refreshSummary(message.channel, ticket.id, { repost: true });
     if (problems.length) await message.reply(note('Network', problems.join('\n'), { emoji: EMOJI.warning }));
   }
 
@@ -148,7 +154,9 @@ function createTickets({ config, network, guildConfig, permissions }) {
   // ---- buttons and menus: every one re-checks permission and database state ----
   async function assignRole(interaction, t, thresholdId, exceptionConfirmed) {
     const { guild, user } = interaction;
-    const threshold = network.thresholds(guild.id).find((x) => x.id === Number(thresholdId));
+    const threshold = thresholdId === 'verified'
+      ? { id: 'verified', members: MIN_MEMBERS, role_id: guildConfig.get(guild.id).verifiedRoleId }
+      : network.thresholds(guild.id).find((x) => x.id === Number(thresholdId));
     if (!threshold?.role_id) return interaction.reply(whisper('That milestone has no role.'));
     const total = network.total(guild.id, t.owner_id);
     const exception = total < threshold.members;
@@ -177,12 +185,44 @@ function createTickets({ config, network, guildConfig, permissions }) {
     }
     const { user, guild, member } = interaction;
 
-    if (action === 'done' || action === 'proof') {
+    if (action === 'close' || action === 'confirmclose') {
+      if (user.id !== t.owner_id && !permissions.isStaff(guild, member)) {
+        return interaction.reply(whisper('Only the ticket owner or staff can close this.'));
+      }
+      if (action === 'close') {
+        return interaction.reply(views.card('Close this ticket?', ['Unverified links are dropped. Verified servers are kept.'], {
+          ephemeral: true, emoji: EMOJI.warning,
+          rows: [views.row(views.button(`net:confirmclose:${t.id}`, 'Yes, close it', ButtonStyle.Danger))],
+        }));
+      }
+      await interaction.update(edit(note('Closing', 'Closing this ticket.')));
+      return close(interaction.channel, t, user.id);
+    }
+
+    if (['done', 'proof', 'remove', 'drop'].includes(action)) {
       if (user.id !== t.owner_id) return interaction.reply(whisper('Only the ticket owner can use this.'));
+      if (action === 'remove' || action === 'drop') {
+        if (t.status !== 'collecting') return interaction.reply(whisper('Your submission is locked.'));
+        const pending = () => network.submissions(t.id).filter((s) => s.status === 'pending');
+        if (action === 'remove') {
+          return interaction.reply(pending().length ? views.removeMenu(t.id, pending()) : whisper('Nothing to remove.'));
+        }
+        const removed = network.removeSubmission(t.id, interaction.values[0]);
+        await interaction.update(edit(note('Remove Server', removed ? 'Removed from your list.' : 'That server is no longer listed.')));
+        return removed ? queued(t.id, () => refreshSummary(interaction.channel, t.id)) : undefined;
+      }
       if (action === 'done') {
-        if (!network.finishSubmitting(t.id)) return interaction.reply(whisper('Add at least one server first, or this is already locked.'));
+        const status = network.finishSubmitting(t.id);
+        if (status !== 'ok') {
+          const why = {
+            empty: 'Send at least one invite link first.',
+            below: `You need a combined total of at least ${views.num(MIN_MEMBERS)} members.`,
+            locked: 'Your submission is already locked.',
+          };
+          return interaction.reply(whisper(why[status]));
+        }
         await interaction.deferUpdate();
-        await refreshSummary(interaction.channel, t.id);
+        await queued(t.id, () => refreshSummary(interaction.channel, t.id));
         return interaction.channel.send(views.proofRequest(t));
       }
       if (!network.sendToStaff(t.id)) return interaction.reply(whisper('Upload at least one screenshot first, or it was already sent.'));
@@ -227,7 +267,7 @@ function createTickets({ config, network, guildConfig, permissions }) {
       const done = network.ticket(t.id);
       const d = data(done);
       return interaction.channel.send({
-        ...views.result(done, d.total, d.thresholds, guildConfig.get(guild.id).staffRoleId),
+        ...views.result(done, d.total, d.thresholds, guildConfig.get(guild.id).staffRoleId, guildConfig.get(guild.id).verifiedRoleId),
         allowedMentions: { users: [done.owner_id] },
       });
     }

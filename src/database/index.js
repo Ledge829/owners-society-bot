@@ -72,6 +72,8 @@ const MIGRATIONS = [
      verified_by TEXT NOT NULL, verified_at INTEGER NOT NULL, checked_at INTEGER NOT NULL,
      PRIMARY KEY (guild_id, owner_id, server_id));
    CREATE INDEX servers_check ON servers (status, invalid, checked_at);`,
+
+  'ALTER TABLE guild_config ADD COLUMN verified_role_id TEXT;',
 ];
 
 function transaction(db, work) {

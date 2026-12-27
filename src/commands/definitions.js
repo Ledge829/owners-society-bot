@@ -45,6 +45,13 @@ sub(thresholds, 'change', 'Change a milestone or its role', (s) => s.addIntegerO
   .addRoleOption((o) => o.setName('role').setDescription('New role')));
 sub(thresholds, 'remove', 'Remove a milestone', (s) => s.addIntegerOption(members));
 
+sub(settings, 'verifiedrole', 'Role for verified owners (1K+)', (s) => s.addRoleOption(
+  (o) => o.setName('role').setDescription('Role').setRequired(true)));
+
+const user = base('user', 'Look up members');
+sub(user, 'servers', 'See a verified network', (s) => s.addUserOption(
+  (o) => o.setName('user').setDescription('Leave empty to see your own')));
+
 const ticketpanel = base('ticketpanel', 'Post the network ticket button here (owner or developer)');
 
 const useradd = base('useradd', 'Staff: add to a network');
@@ -57,5 +64,5 @@ sub(userremove, 'servers', 'Remove a verified server', (s) => s
   .addUserOption((o) => o.setName('user').setDescription('Owner').setRequired(true))
   .addStringOption((o) => o.setName('server').setDescription('Server').setRequired(true).setAutocomplete(true)));
 
-module.exports = [prefix, staffrole, settings, automod, thresholds, ticketpanel, useradd, userremove]
+module.exports = [prefix, staffrole, settings, automod, thresholds, ticketpanel, useradd, userremove, user]
   .map((command) => command.toJSON());

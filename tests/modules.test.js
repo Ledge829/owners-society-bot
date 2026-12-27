@@ -44,8 +44,8 @@ function world() {
     id: 'ticket1',
     isThread: () => false,
     permissionsFor: () => ({ has: () => true }),
-    send: async (p) => { sent.push(p); return { id: `m${sent.length}` }; },
-    messages: { fetch: async () => ({ edit: async (p) => sent.push(p) }) },
+    send: async (p) => { sent.push(p); return { id: `m${sent.length}`, pin: async () => {} }; },
+    messages: { fetch: async () => ({ edit: async (p) => sent.push(p), delete: async () => {} }) },
     permissionOverwrites: { edit: async () => {} },
     setName: async () => {},
   };
@@ -61,11 +61,14 @@ function world() {
   const guild = {
     id: 'g',
     ownerId: 'boss',
+    vanityURLCode: 'owners',
+    iconURL: () => 'icon',
     channels: { fetch: async () => channel, create: async () => channel },
     roles: { fetch: async (id) => ({ id, editable: true }) },
     members: { fetch: async (id) => ({ roles: { add: async (r) => roleAdds.push([id, r.id]) } }) },
     fetchAuditLogs: async () => ({ entries: new Map() }),
   };
+  channel.guild = guild;
   const member = (id, roles = []) => ({ id, displayName: id, roles: { cache: new Map(roles.map((r) => [r, {}])) }, displayAvatarURL: () => 'a' });
 
   const onInteraction = createInteractionHandler(services);
@@ -103,7 +106,7 @@ function world() {
   return { db, services, say, click, sent, dms, roleAdds, rendered, invites, client };
 }
 
-test('command definitions build', () => assert.equal(commands.length, 8));
+test('command definitions build', () => assert.equal(commands.length, 9));
 
 test('automod deletes whole words only and respects bypasses', async () => {
   const w = world();
@@ -213,4 +216,45 @@ test('full network flow: submit, proof, review, role, restart-safe close, invali
   assert.equal(network.total('g', 'u'), 40000);
   assert.equal(network.server('g', 'u', 's1').invalid, 1);
   assert.equal(w.dms.length, 1);
+});
+
+test('1K minimum, remove server, close button and /user servers', async () => {
+  const w = world();
+  const { network } = w.services;
+  w.services.guildConfig.setStaffRole('g', 'staff', 'boss');
+  w.invites.set('tiny', { guild: { id: 's9', name: 'Tiny' }, memberCount: 400 });
+  await w.click('net:open', 'u');
+  const ticket = network.openTicket('g', 'u');
+  assert.match(text(w.sent[0]), /Verify Your Network/);
+  await w.say('u', 'discord.gg/tiny');
+  assert.match(text(w.sent.at(-1)), /600 more members/);
+  assert.match(await w.click(`net:done:${ticket.id}`, 'u'), /at least 1,000/);
+  await w.say('u', 'discord.gg/aaa');
+  assert.match(text(w.sent.at(-1)), /75,400/);
+  assert.match(await w.click(`net:remove:${ticket.id}`, 'x'), /Only the ticket owner/);
+  await w.click(`net:drop:${ticket.id}`, 'u', { values: ['s1'] });
+  assert.equal(network.submissions(ticket.id).length, 1);
+  assert.deepEqual(network.thresholds('g').map((t) => t.members), [100000, 200000, 500000, 1000000]);
+
+  assert.match(await w.click(`net:close:${ticket.id}`, 'x'), /owner or staff/);
+  await w.click(`net:close:${ticket.id}`, 'u');
+  assert.equal(network.ticket(ticket.id).status, 'collecting');
+  await w.click(`net:confirmclose:${ticket.id}`, 'u');
+  assert.equal(network.ticket(ticket.id).status, 'closed');
+
+  for (let n = 0; n < 12; n += 1) {
+    network.addServer('g', 'u', { serverId: `p${n}`, name: `Server ${n}`, inviteCode: `c${n}`, memberCount: 100000 }, 'staff');
+  }
+  const replies = [];
+  const target = { id: 'u', displayAvatarURL: () => 'a' };
+  await createInteractionHandler(w.services)({
+    guildId: 'g', guild: { id: 'g', vanityURLCode: null }, user: { id: 'other' }, commandName: 'user',
+    options: { getUser: () => target },
+    isAutocomplete: () => false, isChatInputCommand: () => true,
+    reply: async (p) => replies.push(p),
+  });
+  const out = text(replies);
+  assert.match(out, /1,200,000/);
+  assert.match(out, /All network milestones reached/);
+  assert.match(out, /1\/2/);
 });

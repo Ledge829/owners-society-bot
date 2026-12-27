@@ -41,10 +41,16 @@ function createInteractionHandler(services) {
       if (action === 'censor') guildConfig.set(i.guildId, 'censorSnipes', i.options.getBoolean('enabled', true), i.user.id);
       if (action === 'logchannel') guildConfig.set(i.guildId, 'logChannelId', i.options.getChannel('channel', true).id, i.user.id);
       if (action === 'ticketcategory') guildConfig.set(i.guildId, 'ticketCategoryId', i.options.getChannel('category', true).id, i.user.id);
+      if (action === 'verifiedrole') {
+        const role = i.options.getRole('role', true);
+        if (!usableRole(i, role)) return deny(i, 'Choose a normal role.');
+        guildConfig.set(i.guildId, 'verifiedRoleId', role.id, i.user.id);
+      }
       const s = guildConfig.get(i.guildId);
       return reply(i, 'Settings', [
         `Prefix: \`${s.prefix}\``,
         `Staff role: ${s.staffRoleId ? `<@&${s.staffRoleId}>` : 'not set'}`,
+        `Verified role: ${s.verifiedRoleId ? `<@&${s.verifiedRoleId}>` : 'not set'}`,
         `Censor snipes: ${s.censorSnipes ? 'on' : 'off'}`,
         `Alert channel: ${s.logChannelId ? `<#${s.logChannelId}>` : 'not set'}`,
         `Ticket category: ${s.ticketCategoryId ? `<#${s.ticketCategoryId}>` : 'not set'}`,
@@ -90,8 +96,13 @@ function createInteractionHandler(services) {
 
     async ticketpanel(i) {
       if (!ownerOnly(i)) return deny(i, 'Only the owner or developer can post the panel.');
-      await i.channel.send(views.ticketPanel());
+      await i.channel.send(views.ticketPanel(views.brandOf(i.guild)));
       return reply(i, 'Network', 'Panel posted.');
+    },
+
+    async user(i) {
+      const target = i.options.getUser('user') ?? i.user;
+      return i.reply(profileOf(i, target, 0));
     },
 
     async useradd(i) {
@@ -121,6 +132,14 @@ function createInteractionHandler(services) {
     },
   };
 
+  function profileOf(i, target, page) {
+    return views.profile(
+      target.id, target.displayAvatarURL({ extension: 'png', size: 256 }),
+      network.ownerServers(i.guildId, target.id), network.total(i.guildId, target.id),
+      network.thresholds(i.guildId), page, views.brandOf(i.guild),
+    );
+  }
+
   async function autocomplete(i) {
     if (i.commandName !== 'userremove' || !permissions.isStaff(i.guild, i.member)) return i.respond([]);
     const userId = i.options.get('user')?.value;
@@ -137,6 +156,10 @@ function createInteractionHandler(services) {
       const [scope, ...parts] = i.customId.split(':');
       if (scope === 'snipe') return snipeCommands.button(i, parts);
       if (scope === 'net') return tickets.component(i, parts);
+      if (scope === 'user') {
+        const target = await i.client.users.fetch(parts[0]);
+        return i.update(profileOf(i, target, Number(parts[1])));
+      }
     }
     return undefined;
   }

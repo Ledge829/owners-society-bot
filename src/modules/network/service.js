@@ -5,6 +5,7 @@ const { createAudit } = require('../../services/audit');
 
 const CLOSE_DELAY_MS = 60 * 60 * 1000;
 const MAX_SUBMISSIONS = 25;
+const MIN_MEMBERS = 1000;
 const DEFAULT_THRESHOLDS = [100_000, 200_000, 500_000, 1_000_000];
 
 function createNetwork(db) {
@@ -82,8 +83,25 @@ function createNetwork(db) {
       });
     },
 
-    finishSubmitting: (id) => one('SELECT COUNT(*) AS n FROM submissions WHERE ticket_id=?', id).n > 0
-      && move(id, 'collecting', 'proof'),
+    /** Returns ok, empty, below (under the 1K minimum) or locked. */
+    finishSubmitting(id) {
+      const t = ticket(id);
+      if (t?.status !== 'collecting') return 'locked';
+      const subs = all('SELECT member_count FROM submissions WHERE ticket_id=?', id);
+      if (!subs.length) return 'empty';
+      const combined = total(t.guild_id, t.owner_id) + subs.reduce((n, s) => n + (s.member_count ?? 0), 0);
+      // An unknown count goes to staff rather than being treated as zero.
+      if (combined < MIN_MEMBERS && subs.every((s) => s.member_count !== null)) return 'below';
+      return move(id, 'collecting', 'proof') ? 'ok' : 'locked';
+    },
+
+    removeSubmission(ticketId, serverId) {
+      const t = ticket(ticketId);
+      if (t?.status !== 'collecting') return false;
+      const done = run("DELETE FROM submissions WHERE ticket_id=? AND server_id=? AND status='pending'", ticketId, serverId) === 1;
+      if (done) audit(t.guild_id, t.owner_id, 'server.withdrawn', { ticketId, serverId });
+      return done;
+    },
 
     addProof(id, link) {
       const t = ticket(id);
@@ -234,4 +252,4 @@ function createNetwork(db) {
   };
 }
 
-module.exports = { createNetwork, CLOSE_DELAY_MS, DEFAULT_THRESHOLDS };
+module.exports = { createNetwork, MIN_MEMBERS, CLOSE_DELAY_MS, DEFAULT_THRESHOLDS };

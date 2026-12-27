@@ -20,6 +20,7 @@ function createGuildConfig(db, defaultPrefix) {
       censorSnipes: row ? row.censor_snipes === 1 : true,
       logChannelId: row?.log_channel_id ?? null,
       ticketCategoryId: row?.ticket_category_id ?? null,
+      verifiedRoleId: row?.verified_role_id ?? null,
     };
   }
 
@@ -35,6 +36,7 @@ function createGuildConfig(db, defaultPrefix) {
     censorSnipes: 'censor_snipes',
     logChannelId: 'log_channel_id',
     ticketCategoryId: 'ticket_category_id',
+    verifiedRoleId: 'verified_role_id',
   };
 
   return {

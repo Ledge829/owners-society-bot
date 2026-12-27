@@ -5,6 +5,7 @@ const { Client, Events, GatewayIntentBits, Partials } = require('discord.js');
 const { loadEnvFile, readConfig } = require('./config/env');
 const { openDatabase } = require('./database');
 const { createServices } = require('./services/container');
+const commandDefinitions = require('./commands/definitions');
 const { renderQuote } = require('./modules/quote/render');
 const { createInteractionHandler } = require('./events/interactionCreate');
 const { createMessageHandler } = require('./events/messageCreate');
@@ -40,6 +41,11 @@ function every(ms, job) {
 
 client.once(Events.ClientReady, (ready) => {
   console.log(`Logged in as ${ready.user.tag}`);
+  // Keeps slash commands current on every deploy, so no manual register step is needed.
+  safely(async () => {
+    await ready.application.commands.set(commandDefinitions, config.guildId);
+    console.log(`Registered ${commandDefinitions.length} commands.`);
+  })();
   every(30_000, () => tickets.closeDue(ready));
   every(60 * 60_000, () => snipe.purge());
   every(60 * 60_000, () => checkInvites(ready));

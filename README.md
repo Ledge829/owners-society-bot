@@ -8,12 +8,12 @@
 5. Invite with scopes `bot` and `applications.commands`, with: View Channels, Send Messages, Attach Files,
    Read Message History, Use External Emojis, Manage Messages, Manage Channels, Manage Roles, View Audit Log
 6. Drag the bot's role **above** the network roles
-7. `npm run register`, then `npm start`
+7. `npm start` (slash commands register themselves)
 
 ## First-time configuration (server owner)
 1. `/staffrole` — required before tickets work
 2. `/thresholds change members:100000 role:@…` (repeat for 200k, 500k, 1M)
-3. `/settings logchannel`, `/settings ticketcategory` (optional)
+3. `/settings verifiedrole` (offered to staff for 1K+ networks), `/settings logchannel`, `/settings ticketcategory` (optional)
 4. `/automod add words: word1, word2`
 5. `/ticketpanel` in the channel where members open tickets
 
@@ -24,12 +24,14 @@ Staff actions need the staff role, including for the owner.
 |---|---|
 | `,snipe [1-10]` / `,s` | anyone who can talk in the channel |
 | `,quote "text"` / reply + `,quote` | anyone |
-| `,close` (in a ticket) | ticket owner, staff |
+| `,close` or the **Close** button (in a ticket) | ticket owner, staff |
+| `/user servers [user]` | anyone |
 | `/useradd servers`, `/userremove servers` | staff |
 | `/automod …` | owner, developer |
 | `/prefix`, `/staffrole`, `/settings`, `/thresholds`, `/ticketpanel` | owner, developer |
 
 ## Behaviour to know about
+- Members need a combined 1,000 members to submit. Ticket wording is in `src/modules/network/copy.js`.
 - Closing a ticket removes the member's access and keeps the channel. Delete old ones by hand (Discord caps channels at 500).
 - Message history is kept for 7 days. Bot messages are not recorded. Messages sent while the bot is offline are missed.
 - Member counts are Discord's approximate totals. Invites are re-checked daily.
