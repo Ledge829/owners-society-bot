@@ -127,6 +127,7 @@ function createTickets({ config, network, guildConfig, permissions }) {
   async function onMessage(message) {
     const t = network.ticketByChannel(message.channelId);
     if (!t || message.author.id !== t.owner_id) return false;
+    if (!guildConfig.get(t.guild_id).networkEnabled) return false;
     await queued(t.id, () => handleMessage(message, network.ticket(t.id)));
     return true;
   }

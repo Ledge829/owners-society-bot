@@ -106,7 +106,7 @@ function world() {
   return { db, services, say, click, sent, dms, roleAdds, rendered, invites, client };
 }
 
-test('command definitions build', () => assert.equal(commands.length, 9));
+test('command definitions build', () => assert.equal(commands.length, 10));
 
 test('automod deletes whole words only and respects bypasses', async () => {
   const w = world();
@@ -257,4 +257,76 @@ test('1K minimum, remove server, close button and /user servers', async () => {
   assert.match(out, /1,200,000/);
   assert.match(out, /All network milestones reached/);
   assert.match(out, /1\/2/);
+});
+
+function interaction(extra) {
+  const out = [];
+  const push = async (p) => out.push(p);
+  return {
+    out,
+    i: {
+      guildId: null, user: { id: 'u' }, values: [],
+      isAutocomplete: () => false, isChatInputCommand: () => false, isButton: () => false, isStringSelectMenu: () => false,
+      reply: push, update: push, editReply: push, followUp: push, showModal: push,
+      deferReply: async () => {}, deferUpdate: async () => {}, ...extra,
+    },
+  };
+}
+
+test('network freeze blocks tickets and lookups, then comes back', async () => {
+  const w = world();
+  w.services.guildConfig.setStaffRole('g', 'staff', 'boss');
+  w.services.guildConfig.set('g', 'networkEnabled', false, 'boss');
+  assert.match(await w.click('net:open', 'u'), /paused/);
+  assert.equal(w.services.network.openTicket('g', 'u'), undefined);
+  w.services.guildConfig.set('g', 'networkEnabled', true, 'boss');
+  await w.click('net:open', 'u');
+  assert.ok(w.services.network.openTicket('g', 'u'));
+});
+
+test('wallets work outside the server, reject secrets and never invent balances', async () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'osb-')), 'bot.db');
+  const ok = (body) => ({ ok: true, json: async () => body });
+  const fetchImpl = async (url) => {
+    if (url.includes('coingecko')) return ok({ litecoin: { usd: 100 }, tether: { usd: 1 } });
+    if (url.includes('litecoinspace')) return ok({ chain_stats: { funded_txo_sum: 300000000, spent_txo_sum: 100000000 } });
+    return { ok: false, status: 500 };
+  };
+  const services = createServices(config, openDatabase(file), { render: null, fetchImpl });
+  const run = createInteractionHandler(services);
+  const submit = async (asset, network, address) => {
+    const { i, out } = interaction({
+      customId: `w:save:${asset}:${network}`, isButton: () => false, isStringSelectMenu: () => false,
+      fields: { getTextInputValue: (id) => (id === 'address' ? address : '') },
+    });
+    await run(i);
+    return text(out);
+  };
+  const ltc = `ltc1q${'a'.repeat(38)}`;
+  assert.match(await submit('LTC', 'litecoin', ltc), /Saved/);
+  assert.match(await submit('USDT', 'bsc', `0x${'1'.repeat(40)}`), /Saved/);
+  assert.match(await submit('ETH', 'ethereum', `0x${'a'.repeat(64)}`), /private key/);
+  assert.match(await submit('CUSTOM', 'custom', 'word word word word'), /seed phrase/);
+  assert.equal(services.wallets.list('u').length, 2);
+
+  const bal = interaction({ commandName: 'mybal', isChatInputCommand: () => true });
+  await run(bal.i);
+  assert.match(text(bal.out), /\$200\.00 USD/);
+  assert.match(text(bal.out), /1 unavailable/);
+  const other = interaction({ customId: 'w:hide:u:1', user: { id: 'x' }, isButton: () => true });
+  await run(other.i);
+  assert.match(text(other.out), /not your balances/);
+  assert.equal(services.wallets.remove('x', services.wallets.list('u')[0].id), false);
+});
+
+test('afk: +afk and the prefix set it, mentions announce it, talking clears it', async () => {
+  const w = world();
+  await w.say('u', '+afk lunch discord.gg/abc');
+  assert.match(w.services.afk.get('u').reason, /lunch \[invite\]/);
+  const ping = await w.say('v', 'hi', { mentions: { users: new Map([['u', { id: 'u' }]]) } });
+  assert.match(ping.replies, /is AFK/);
+  assert.match((await w.say('u', 'back')).replies, /Welcome back/);
+  assert.equal(w.services.afk.get('u'), undefined);
+  await w.say('u', ',afk');
+  assert.ok(w.services.afk.get('u'));
 });

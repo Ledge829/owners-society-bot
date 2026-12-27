@@ -24,6 +24,9 @@ Staff actions need the staff role, including for the owner.
 |---|---|
 | `,snipe [1-10]` / `,s` | anyone who can talk in the channel |
 | `,quote "text"` / reply + `,quote` | anyone |
+| `/setaddy`, `/mybal`, `/addy` | anyone, also in DMs and group DMs |
+| `+afk` / `,afk` / `/afk` | anyone |
+| `/network freeze` / `enable` | owner, developer |
 | `,close` or the **Close** button (in a ticket) | ticket owner, staff |
 | `/user servers [user]` | anyone |
 | `/useradd servers`, `/userremove servers` | staff |
@@ -37,6 +40,14 @@ Staff actions need the staff role, including for the owner.
 - Member counts are Discord's approximate totals. Invites are re-checked daily.
 - Quote fonts cover Latin, Greek, Cyrillic and emoji among others. For Bengali, CJK etc., add a `.ttf` to
   `assets/fonts` and add its family name to `FAMILY` in `src/modules/quote/draw.js`.
+
+## Using wallet commands in DMs
+Developer Portal → Installation: tick **User Install** (scope `applications.commands`), save, then redeploy.
+People add the bot to their account with the install link from that page. AFK mentions are only noticed
+in the server, because bots cannot read other people's DMs.
+
+Balances come from free public endpoints (CoinGecko, mempool.space, litecoinspace, PublicNode and others).
+They can be rate limited, in which case the balance shows as unavailable. Zcash, Sui and Custom are address-only.
 
 ## Railway
 Attach a Volume (e.g. at `/data`), set `DATABASE_PATH=/data/bot.db` and the other variables, start with `npm start`.

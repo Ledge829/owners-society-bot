@@ -9,10 +9,14 @@ const { createSnipeCommands } = require('../modules/snipe/commands');
 const { createQuoteCommands } = require('../modules/quote/commands');
 const { createNetwork } = require('../modules/network/service');
 const { createTickets } = require('../modules/network/tickets');
+const { createWalletStore } = require('../modules/wallet/store');
+const { createBalances } = require('../modules/wallet/balances');
+const { createWalletCommands } = require('../modules/wallet/commands');
+const { createAfk } = require('../modules/afk');
 const { createInviteHealth } = require('../modules/network/health');
 
 /** Builds every module once. The renderer is passed in so tests can replace it. */
-function createServices(config, db, { render, pause }) {
+function createServices(config, db, { render, pause, fetchImpl }) {
   const guildConfig = createGuildConfig(db, config.defaultPrefix);
   const s = { config, db, guildConfig, permissions: createPermissions(config, guildConfig) };
   s.automod = createAutomod(db);
@@ -25,6 +29,9 @@ function createServices(config, db, { render, pause }) {
   s.quoteCommand = createQuoteCommands({ automod: s.automod, render });
   s.tickets = createTickets(s);
   s.checkInvites = createInviteHealth({ network: s.network, guildConfig, pause });
+  s.wallets = createWalletStore(db);
+  s.walletCommands = createWalletCommands({ wallets: s.wallets, value: createBalances({ fetchImpl }) });
+  s.afk = createAfk({ db, automod: s.automod, guildId: config.guildId });
   return s;
 }
 

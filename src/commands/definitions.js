@@ -52,6 +52,10 @@ const user = base('user', 'Look up members');
 sub(user, 'servers', 'See a verified network', (s) => s.addUserOption(
   (o) => o.setName('user').setDescription('Leave empty to see your own')));
 
+const network = base('network', 'Freeze or enable network verification (owner or developer)');
+sub(network, 'freeze', 'Turn network verification off and keep the data');
+sub(network, 'enable', 'Turn network verification back on');
+
 const ticketpanel = base('ticketpanel', 'Post the network ticket button here (owner or developer)');
 
 const useradd = base('useradd', 'Staff: add to a network');
@@ -64,5 +68,5 @@ sub(userremove, 'servers', 'Remove a verified server', (s) => s
   .addUserOption((o) => o.setName('user').setDescription('Owner').setRequired(true))
   .addStringOption((o) => o.setName('server').setDescription('Server').setRequired(true).setAutocomplete(true)));
 
-module.exports = [prefix, staffrole, settings, automod, thresholds, ticketpanel, useradd, userremove, user]
+module.exports = [prefix, staffrole, settings, automod, thresholds, ticketpanel, useradd, userremove, user, network]
   .map((command) => command.toJSON());

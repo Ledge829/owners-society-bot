@@ -74,6 +74,13 @@ const MIGRATIONS = [
    CREATE INDEX servers_check ON servers (status, invalid, checked_at);`,
 
   'ALTER TABLE guild_config ADD COLUMN verified_role_id TEXT;',
+
+  `ALTER TABLE guild_config ADD COLUMN network_enabled INTEGER NOT NULL DEFAULT 1;
+   CREATE TABLE afk (user_id TEXT PRIMARY KEY, reason TEXT NOT NULL, since INTEGER NOT NULL);
+   CREATE TABLE wallets (
+     id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, asset TEXT NOT NULL, network TEXT NOT NULL,
+     address TEXT NOT NULL, label TEXT, created_at INTEGER NOT NULL,
+     UNIQUE (user_id, asset, network, address));`,
 ];
 
 function transaction(db, work) {

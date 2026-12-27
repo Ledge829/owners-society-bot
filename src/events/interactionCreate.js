@@ -6,7 +6,7 @@ const views = require('../modules/network/views');
 const { extractCodes, lookupInvite } = require('../modules/network/invites');
 
 function createInteractionHandler(services) {
-  const { config, guildConfig, permissions, automod, network, tickets, snipeCommands } = services;
+  const { config, guildConfig, permissions, automod, network, tickets, snipeCommands, walletCommands, afk } = services;
 
   const reply = (i, title, body) => i.reply(panel(title, body.slice(0, 3800), { ephemeral: true }));
   const deny = (i, body) => i.reply(panel('Not allowed', body, { emoji: EMOJI.warning, ephemeral: true }));
@@ -94,6 +94,15 @@ function createInteractionHandler(services) {
       return reply(i, 'Milestones', lines.join('\n') || 'None');
     },
 
+    async network(i) {
+      if (!permissions.isAdmin(i.guild, i.user.id)) return deny(i, 'Only the owner or developer can do that.');
+      const enabled = i.options.getSubcommand() === 'enable';
+      guildConfig.set(i.guildId, 'networkEnabled', enabled, i.user.id);
+      return reply(i, 'Network', enabled
+        ? 'Network verification is **enabled** again.'
+        : 'Network verification is **frozen**. All data is kept. Use `/network enable` to bring it back.');
+    },
+
     async ticketpanel(i) {
       if (!ownerOnly(i)) return deny(i, 'Only the owner or developer can post the panel.');
       await i.channel.send(views.ticketPanel(views.brandOf(i.guild)));
@@ -149,11 +158,35 @@ function createInteractionHandler(services) {
       .map((s) => ({ name: s.name.slice(0, 100), value: s.server_id })));
   }
 
+  const NETWORK_COMMANDS = new Set(['ticketpanel', 'useradd', 'userremove', 'user']);
+  const PERSONAL = new Set(['setaddy', 'mybal', 'addy', 'afk']);
+
+  /** Wallet and AFK work anywhere; everything else only in the home server. */
+  function isPersonal(i) {
+    if (i.isChatInputCommand() || i.isAutocomplete()) return PERSONAL.has(i.commandName);
+    return ['w', 'afk'].includes(i.customId?.split(':')[0]);
+  }
+
+  const frozen = (i) => i.reply(panel('Network', 'Network verification is paused for now.', { ephemeral: true }));
+
   async function route(i) {
+    if (isPersonal(i)) {
+      if (i.isAutocomplete()) return walletCommands.autocomplete(i);
+      if (i.isChatInputCommand()) return i.commandName === 'afk' ? afk.slash(i) : walletCommands[i.commandName](i);
+      const [scope, ...parts] = i.customId.split(':');
+      return scope === 'afk' ? afk.button(i, parts) : walletCommands.component(i, parts);
+    }
+    const networkOn = guildConfig.get(i.guildId).networkEnabled;
     if (i.isAutocomplete()) return autocomplete(i);
-    if (i.isChatInputCommand()) return handlers[i.commandName]?.(i);
+    if (i.isChatInputCommand()) {
+      if (!networkOn && NETWORK_COMMANDS.has(i.commandName)) return frozen(i);
+      return handlers[i.commandName]?.(i);
+    }
     if (i.isButton() || i.isStringSelectMenu()) {
       const [scope, ...parts] = i.customId.split(':');
+      // Closing stays available so open tickets can be cleared while frozen.
+      const closing = ['close', 'confirmclose'].includes(parts[0]);
+      if (!networkOn && (scope === 'user' || (scope === 'net' && !closing))) return frozen(i);
       if (scope === 'snipe') return snipeCommands.button(i, parts);
       if (scope === 'net') return tickets.component(i, parts);
       if (scope === 'user') {
@@ -165,7 +198,7 @@ function createInteractionHandler(services) {
   }
 
   return async function onInteraction(i) {
-    if (i.guildId !== config.guildId) return;
+    if (i.guildId !== config.guildId && !isPersonal(i)) return;
     try {
       await route(i);
     } catch (error) {

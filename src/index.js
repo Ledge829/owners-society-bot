@@ -6,6 +6,7 @@ const { loadEnvFile, readConfig } = require('./config/env');
 const { openDatabase } = require('./database');
 const { createServices } = require('./services/container');
 const commandDefinitions = require('./commands/definitions');
+const globalCommands = require('./commands/global');
 const { renderQuote } = require('./modules/quote/render');
 const { createInteractionHandler } = require('./events/interactionCreate');
 const { createMessageHandler } = require('./events/messageCreate');
@@ -44,7 +45,11 @@ client.once(Events.ClientReady, (ready) => {
   // Keeps slash commands current on every deploy, so no manual register step is needed.
   safely(async () => {
     await ready.application.commands.set(commandDefinitions, config.guildId);
-    console.log(`Registered ${commandDefinitions.length} commands.`);
+    console.log(`Registered ${commandDefinitions.length} server commands.`);
+  })();
+  safely(async () => {
+    await ready.application.commands.set(globalCommands);
+    console.log(`Registered ${globalCommands.length} global commands.`);
   })();
   every(30_000, () => tickets.closeDue(ready));
   every(60 * 60_000, () => snipe.purge());

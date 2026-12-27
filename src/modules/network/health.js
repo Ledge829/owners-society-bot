@@ -36,6 +36,7 @@ function createInviteHealth({ network, guildConfig, pause = 2000 }) {
     running = true;
     try {
       for (const row of network.staleServers(now - DAY)) {
+        if (!guildConfig.get(row.guild_id).networkEnabled) continue;
         const found = await lookupInvite(client, row.invite_code);
         if (found.ok && found.serverId === row.server_id) {
           network.refreshCount(row, found.memberCount, found.name);

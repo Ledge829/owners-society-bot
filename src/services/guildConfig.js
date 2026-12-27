@@ -21,6 +21,7 @@ function createGuildConfig(db, defaultPrefix) {
       logChannelId: row?.log_channel_id ?? null,
       ticketCategoryId: row?.ticket_category_id ?? null,
       verifiedRoleId: row?.verified_role_id ?? null,
+      networkEnabled: row ? row.network_enabled === 1 : true,
     };
   }
 
@@ -37,6 +38,7 @@ function createGuildConfig(db, defaultPrefix) {
     logChannelId: 'log_channel_id',
     ticketCategoryId: 'ticket_category_id',
     verifiedRoleId: 'verified_role_id',
+    networkEnabled: 'network_enabled',
   };
 
   return {
