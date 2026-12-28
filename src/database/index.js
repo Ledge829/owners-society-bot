@@ -100,6 +100,18 @@ const MIGRATIONS = [
      PRIMARY KEY (guild_id, user_id));`,
 
   `ALTER TABLE guide_settings ADD COLUMN premium_tickets INTEGER NOT NULL DEFAULT 0;`,
+
+  `CREATE TABLE votes (
+     guild_id TEXT NOT NULL, target_id TEXT NOT NULL, voter_id TEXT NOT NULL, value INTEGER NOT NULL,
+     created_at INTEGER NOT NULL, PRIMARY KEY (guild_id, target_id, voter_id));
+   CREATE TABLE titles (id INTEGER PRIMARY KEY, guild_id TEXT NOT NULL, name TEXT NOT NULL, UNIQUE (guild_id, name));
+   CREATE TABLE user_titles (
+     guild_id TEXT NOT NULL, user_id TEXT NOT NULL, title_id INTEGER NOT NULL, given_by TEXT NOT NULL,
+     given_at INTEGER NOT NULL, PRIMARY KEY (guild_id, user_id, title_id));
+   CREATE TABLE scams (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT NOT NULL, user_id TEXT NOT NULL, username TEXT NOT NULL,
+     details TEXT NOT NULL, amount TEXT, proof TEXT NOT NULL, added_by TEXT NOT NULL, created_at INTEGER NOT NULL);
+   CREATE INDEX scams_user ON scams (guild_id, user_id);`,
 ];
 
 function transaction(db, work) {

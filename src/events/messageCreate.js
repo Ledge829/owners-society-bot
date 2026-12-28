@@ -2,7 +2,7 @@
 
 const { parsePrefixCommand } = require('../services/prefixRouter');
 
-function createMessageHandler({ config, guildConfig, snipeEvents, snipeCommands, tickets, quoteCommand, afk }) {
+function createMessageHandler({ config, guildConfig, snipeEvents, snipeCommands, tickets, quoteCommand, afk, cards }) {
   return async function onMessage(message) {
     if (message.author.bot || message.system || message.guildId !== config.guildId) return;
     if (await snipeEvents.onCreate(message)) return; // removed by automod
@@ -19,7 +19,7 @@ function createMessageHandler({ config, guildConfig, snipeEvents, snipeCommands,
     if (command?.name === 'snipe' || command?.name === 's') await snipeCommands.command(message, command.args);
     else if (command?.name === 'quote') await quoteCommand(message, command.args, prefix);
     else if (command?.name === 'close') await tickets.closeCommand(message);
-    else await tickets.onMessage(message);
+    else if (!(command && await cards.prefix(message, command.name, command.args, prefix))) await tickets.onMessage(message);
   };
 }
 

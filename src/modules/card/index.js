@@ -1,0 +1,215 @@
+'use strict';
+
+// User cards (likes, dislikes, staff titles) and the staff-verified scam record.
+const {
+  ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, ButtonStyle,
+} = require('discord.js');
+const views = require('../network/views');
+const { EMOJI } = require('../../utils/ui');
+
+const MAX_TITLES = 25;
+
+const note = (body, options = {}) => views.card('Owners Society', [body], { ephemeral: true, ...options });
+const reply = (title, body) => views.card(title, [body]);
+
+function createCards({ db, permissions, guildConfig, network }) {
+  const q = {
+    vote: db.prepare('SELECT value FROM votes WHERE guild_id = ? AND target_id = ? AND voter_id = ?'),
+    setVote: db.prepare(`INSERT INTO votes (guild_id, target_id, voter_id, value, created_at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (guild_id, target_id, voter_id) DO UPDATE SET value = excluded.value, created_at = excluded.created_at`),
+    tally: db.prepare(`SELECT COALESCE(SUM(value = 1), 0) AS likes, COALESCE(SUM(value = -1), 0) AS dislikes
+      FROM votes WHERE guild_id = ? AND target_id = ?`),
+    titles: db.prepare('SELECT * FROM titles WHERE guild_id = ? ORDER BY name'),
+    title: db.prepare('SELECT * FROM titles WHERE guild_id = ? AND id = ?'),
+    addTitle: db.prepare('INSERT OR IGNORE INTO titles (guild_id, name) VALUES (?, ?)'),
+    dropTitle: db.prepare('DELETE FROM titles WHERE id = ?'),
+    dropTitleUsers: db.prepare('DELETE FROM user_titles WHERE title_id = ?'),
+    give: db.prepare('INSERT OR IGNORE INTO user_titles (guild_id, user_id, title_id, given_by, given_at) VALUES (?, ?, ?, ?, ?)'),
+    take: db.prepare('DELETE FROM user_titles WHERE guild_id = ? AND user_id = ? AND title_id = ?'),
+    userTitles: db.prepare(`SELECT t.name FROM user_titles u JOIN titles t ON t.id = u.title_id
+      WHERE u.guild_id = ? AND u.user_id = ? ORDER BY u.given_at`),
+    addScam: db.prepare(`INSERT INTO scams (guild_id, user_id, username, details, amount, proof, added_by, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
+    scams: db.prepare('SELECT * FROM scams WHERE guild_id = ? AND user_id = ? ORDER BY id DESC'),
+    scam: db.prepare('SELECT * FROM scams WHERE guild_id = ? AND id = ?'),
+    scamByName: db.prepare('SELECT user_id, username FROM scams WHERE guild_id = ? AND lower(username) = ? LIMIT 1'),
+    dropScam: db.prepare('DELETE FROM scams WHERE id = ?'),
+  };
+
+  const isAdmin = (i) => permissions.isAdmin(i.guild, i.user.id);
+  const isStaff = (i) => isAdmin(i) || permissions.isStaff(i.guild, i.member);
+
+  /** Mention, ID, exact username or replied-to message. Works by ID even after someone leaves. */
+  async function resolve(message, args) {
+    const raw = args.trim();
+    if (!raw) {
+      if (!message.reference?.messageId) return null;
+      const referenced = await message.fetchReference().catch(() => null);
+      return referenced?.author ?? null;
+    }
+    const id = /^<@!?(\d{15,22})>$/.exec(raw)?.[1] ?? /^\d{15,22}$/.exec(raw)?.[0];
+    if (id) return message.client.users.fetch(id).catch(() => null);
+    const name = raw.replace(/^@/, '').toLowerCase();
+    if (!name || name.length > 32) return null;
+    const found = await message.guild.members.fetch({ query: name, limit: 20 }).catch(() => null);
+    const member = [...(found?.values() ?? [])].find((m) => m.user.username.toLowerCase() === name);
+    if (member) return member.user;
+    const record = q.scamByName.get(message.guildId, name);
+    return record ? message.client.users.fetch(record.user_id).catch(() => null) : null;
+  }
+
+  function profileCard(guildId, user) {
+    const { likes, dislikes } = q.tally.get(guildId, user.id);
+    const titles = q.userTitles.all(guildId, user.id).map((t) => `${EMOJI.forward} **${views.safe(t.name)}**`);
+    const reports = q.scams.all(guildId, user.id).length;
+    const blocks = [
+      `\`${user.id}\`\n\n👍 **${likes}** likes · 👎 **${dislikes}** dislikes`,
+      `### Titles\n${titles.join('\n') || 'No titles yet.'}`,
+    ];
+    if (reports) blocks.push(`${EMOJI.warning} **${reports} verified scam report(s).** Use \`${guildConfig.get(guildId).prefix}check ${user.id}\`.`);
+    return views.card(views.safe(user.globalName ?? user.username), blocks, {
+      emoji: '', thumbnailUrl: user.displayAvatarURL({ extension: 'png', size: 256 }),
+    });
+  }
+
+  function checkCard(guildId, user, page = 0) {
+    const all = q.scams.all(guildId, user.id);
+    const heading = `${views.safe(user.username)} · \`${user.id}\``;
+    const look = { emoji: '', thumbnailUrl: user.displayAvatarURL({ extension: 'png', size: 256 }) };
+    if (!all.length) {
+      return views.card('Scam check', [`${heading}\n\nNo verified scam reports.`, '-# This is not a guarantee. Always deal carefully and use a trusted middleman.'], look);
+    }
+    const current = Math.min(Math.max(page, 0), all.length - 1);
+    const report = all[current];
+    const rows = all.length > 1 ? [views.row(
+      views.button(`ck:${user.id}:${current - 1}`, 'Newer', ButtonStyle.Secondary, current === 0),
+      views.button(`ck:${user.id}:${current + 1}`, `Older (${current + 1}/${all.length})`, ButtonStyle.Secondary, current >= all.length - 1),
+    )] : [];
+    return views.card(`${EMOJI.warning} Scam record`, [
+      `${heading}\n**${all.length} verified report(s)**`,
+      `### Report #${report.id}\n<t:${Math.floor(report.created_at / 1000)}:D>${report.amount ? ` · **Amount:** ${report.amount}` : ''}\n${report.details}`,
+      `**Proof**\n${report.proof}`,
+      '-# Verified and recorded by Owners Society staff.',
+    ], { ...look, rows });
+  }
+
+  async function vote(message, args, value, prefix) {
+    const word = value === 1 ? 'like' : 'dislike';
+    const user = await resolve(message, args);
+    if (!user) return message.reply(reply('Rep', `I cannot find that user. Use \`${prefix}${word} @user\`, their ID or username.`));
+    if (user.id === message.author.id) return message.reply(reply('Rep', `You cannot ${word} yourself.`));
+    if (user.bot) return message.reply(reply('Rep', 'Bots do not have user cards.'));
+    const old = q.vote.get(message.guildId, user.id, message.author.id)?.value;
+    if (old === value) return message.reply(reply('Rep', `You already ${word}d <@${user.id}>.`));
+    q.setVote.run(message.guildId, user.id, message.author.id, value, Date.now());
+    const { likes, dislikes } = q.tally.get(message.guildId, user.id);
+    return message.reply(reply('Rep', `${old ? 'Changed your vote: you now' : 'You'} ${word}d <@${user.id}>.\n👍 ${likes} · 👎 ${dislikes}`));
+  }
+
+  async function lookup(message, args, prefix, name, build) {
+    const user = args || message.reference?.messageId ? await resolve(message, args) : message.author;
+    if (!user) return message.reply(reply('Owners Society', `I cannot find that user. Use \`${prefix}${name} @user\`, their ID or username.`));
+    return message.reply(build(message.guildId, user));
+  }
+
+  const titleCommands = {
+    create(i) {
+      const name = i.options.getString('name', true).trim();
+      if (!name) return note('Give the title a name.');
+      if (q.titles.all(i.guildId).length >= MAX_TITLES) return note(`${MAX_TITLES} titles at most.`);
+      if (q.titles.all(i.guildId).some((t) => t.name.toLowerCase() === name.toLowerCase())) return note('That title already exists.');
+      q.addTitle.run(i.guildId, name);
+      return note(`Created the title **${views.safe(name)}**. Staff can give it with \`/title give\`.`);
+    },
+    delete(i, title) {
+      q.dropTitleUsers.run(title.id);
+      q.dropTitle.run(title.id);
+      return note(`Deleted **${views.safe(title.name)}** and removed it from everyone.`);
+    },
+    give(i, title) {
+      const user = i.options.getUser('user', true);
+      if (user.bot) return note('Choose a person, not a bot.');
+      const added = Number(q.give.run(i.guildId, user.id, title.id, i.user.id, Date.now()).changes);
+      return note(added ? `Gave **${views.safe(title.name)}** to <@${user.id}>.` : 'They already have that title.');
+    },
+    take(i, title) {
+      const user = i.options.getUser('user', true);
+      const removed = Number(q.take.run(i.guildId, user.id, title.id).changes);
+      return note(removed ? `Removed **${views.safe(title.name)}** from <@${user.id}>.` : 'They do not have that title.');
+    },
+  };
+
+  function scamModal(userId) {
+    const input = (id, label, style, required, max, placeholder) => new ActionRowBuilder().addComponents(
+      new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(style).setRequired(required)
+        .setMaxLength(max).setPlaceholder(placeholder),
+    );
+    return new ModalBuilder().setCustomId(`sm:${userId}`).setTitle('Verified scam report').addComponents(
+      input('details', 'What happened', TextInputStyle.Paragraph, true, 1500, 'Facts only. No real names, addresses or other private info.'),
+      input('amount', 'Amount (optional)', TextInputStyle.Short, false, 60, 'e.g. $50 in LTC'),
+      input('proof', 'Proof links', TextInputStyle.Paragraph, true, 600, 'Message links to the proof or the ticket log'),
+    );
+  }
+
+  return {
+    profileCard, checkCard, resolve,
+    /** Prefix commands. Returns false when the name is not one of ours. */
+    async prefix(message, name, args, prefix) {
+      if (name === 'like') await vote(message, args, 1, prefix);
+      else if (name === 'dislike') await vote(message, args, -1, prefix);
+      else if (name === 'card') await lookup(message, args, prefix, name, profileCard);
+      else if (name === 'check') await lookup(message, args, prefix, name, checkCard);
+      else return false;
+      return true;
+    },
+
+    title(i) {
+      const sub = i.options.getSubcommand();
+      if ((sub === 'create' || sub === 'delete') && !isAdmin(i)) return i.reply(note('Only the owner or developer can create or delete titles.'));
+      if (!isStaff(i)) return i.reply(note('Only staff can give out titles.'));
+      if (sub === 'create') return i.reply(titleCommands.create(i));
+      const title = q.title.get(i.guildId, Number(i.options.getString('title', true)));
+      return i.reply(title ? titleCommands[sub](i, title) : note('Pick a title from the list.'));
+    },
+
+    scam(i) {
+      if (i.options.getSubcommand() === 'remove') {
+        if (!isAdmin(i)) return i.reply(note('Only the owner or developer can remove reports.'));
+        const report = q.scam.get(i.guildId, i.options.getInteger('report', true));
+        if (!report) return i.reply(note('There is no report with that number.'));
+        q.dropScam.run(report.id);
+        network.audit(i.guildId, i.user.id, 'scam.remove', { id: report.id, report });
+        return i.reply(note(`Removed report #${report.id}.`));
+      }
+      if (!isStaff(i)) return i.reply(note('Only staff can add scam reports.'));
+      const user = i.options.getUser('user', true);
+      if (user.bot || user.id === i.user.id) return i.reply(note('Choose the person who was involved.'));
+      return i.showModal(scamModal(user.id));
+    },
+
+    async submit(i, [userId]) {
+      if (!isStaff(i)) return i.reply(note('Only staff can add scam reports.'));
+      const user = await i.client.users.fetch(userId);
+      const field = (id) => i.fields.getTextInputValue(id).trim();
+      const [details, amount, proof] = [field('details'), field('amount'), field('proof')];
+      if (!details || !/https?:\/\/\S+/.test(proof)) return i.reply(note('A report needs what happened and at least one proof link.'));
+      const { lastInsertRowid } = q.addScam.run(i.guildId, user.id, user.username, details, amount || null, proof, i.user.id, Date.now());
+      network.audit(i.guildId, i.user.id, 'scam.add', { id: Number(lastInsertRowid), user: user.id });
+      return i.reply(note(`Saved report #${Number(lastInsertRowid)} for <@${user.id}>. It now shows on \`${guildConfig.get(i.guildId).prefix}check ${user.id}\`.`));
+    },
+
+    autocomplete(i) {
+      if (!isStaff(i)) return i.respond([]);
+      const typed = i.options.getFocused().toLowerCase();
+      return i.respond(q.titles.all(i.guildId).filter((t) => t.name.toLowerCase().includes(typed))
+        .slice(0, 25).map((t) => ({ name: t.name, value: String(t.id) })));
+    },
+
+    async button(i, [userId, page]) {
+      const user = await i.client.users.fetch(userId);
+      return i.update({ ...checkCard(i.guildId, user, Number(page)), flags: 32768 });
+    },
+  };
+}
+
+module.exports = { createCards };

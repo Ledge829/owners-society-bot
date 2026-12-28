@@ -32,6 +32,11 @@ Staff actions need the staff role, including for the owner.
 | `/userservers add` / `remove` | staff |
 | `/embed create` / `json`, `/brand set` / `reset` | owner, developer |
 | `/guide …`, `/premium …` | owner, developer |
+| `,card`, `,like`, `,dislike`, `,check` (mention, ID, username or reply) | anyone in the server |
+| `/title create` / `delete` | owner, developer |
+| `/title give` / `take`, `/scam add` | staff, owner, developer |
+| `/scam remove` | owner, developer |
+| `/calc`, `/avatar`, `/banner`, `/userinfo`, `/timestamp`, `/ping` | anyone, also in DMs |
 | `/automod …` | owner, developer |
 | `/prefix`, `/staffrole`, `/settings`, `/thresholds`, `/ticketpanel` | owner, developer |
 

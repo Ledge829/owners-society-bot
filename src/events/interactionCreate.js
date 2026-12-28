@@ -8,7 +8,7 @@ const { parseColor, isUrl } = require('../modules/sender/format');
 const { extractCodes, lookupInvite } = require('../modules/network/invites');
 
 function createInteractionHandler(services) {
-  const { config, guildConfig, permissions, automod, network, tickets, snipeCommands, walletCommands, afk, sender, brandStore, guides, premium } = services;
+  const { config, guildConfig, permissions, automod, network, tickets, snipeCommands, walletCommands, afk, sender, brandStore, guides, premium, cards, tools } = services;
 
   const reply = (i, title, body) => i.reply(panel(title, body.slice(0, 3800), { ephemeral: true }));
   const deny = (i, body) => i.reply(panel('Not allowed', body, { emoji: EMOJI.warning, ephemeral: true }));
@@ -119,6 +119,8 @@ function createInteractionHandler(services) {
     embed: (i) => sender.command(i),
     guide: (i) => guides.command(i),
     premium: (i) => premium.command(i),
+    title: (i) => cards.title(i),
+    scam: (i) => cards.scam(i),
 
     async brand(i) {
       if (!permissions.isAdmin(i.guild, i.user.id)) return deny(i, 'Only the owner or developer can change the look.');
@@ -190,6 +192,7 @@ function createInteractionHandler(services) {
 
   async function autocomplete(i) {
     if (i.commandName === 'guide') return guides.autocomplete(i);
+    if (i.commandName === 'title') return cards.autocomplete(i);
     if (i.commandName !== 'userservers' || !permissions.isStaff(i.guild, i.member)) return i.respond([]);
     const userId = i.options.get('user')?.value;
     const typed = i.options.getFocused().toLowerCase();
@@ -200,9 +203,10 @@ function createInteractionHandler(services) {
 
   // Freezing only pauses tickets; lookups and staff management keep working.
   const NETWORK_COMMANDS = new Set(['ticketpanel']);
-  const PERSONAL = new Set(['setaddy', 'mybal', 'addy', 'afk', 'user']);
+  const TOOLS = new Set(['calc', 'avatar', 'banner', 'userinfo', 'timestamp', 'ping']);
+  const PERSONAL = new Set(['setaddy', 'mybal', 'addy', 'afk', 'user', ...TOOLS]);
 
-  /** Wallet, AFK and network lookup work anywhere; everything else only in the home server. */
+  /** Wallet, AFK, network lookup and tools work anywhere; everything else only in the home server. */
   function isPersonal(i) {
     if (i.isChatInputCommand() || i.isAutocomplete()) return PERSONAL.has(i.commandName);
     return ['w', 'afk', 'user'].includes(i.customId?.split(':')[0]);
@@ -214,6 +218,7 @@ function createInteractionHandler(services) {
     if (isPersonal(i)) {
       if (i.isAutocomplete()) return walletCommands.autocomplete(i);
       if (i.isChatInputCommand()) {
+        if (TOOLS.has(i.commandName)) return tools[i.commandName](i);
         if (i.commandName === 'user') return i.reply(profileOf(i.options.getUser('user') ?? i.user, 0));
         return i.commandName === 'afk' ? afk.slash(i) : walletCommands[i.commandName](i);
       }
@@ -239,8 +244,10 @@ function createInteractionHandler(services) {
       if (scope === 'net') return tickets.component(i, parts);
       if (scope === 'e') return sender.press(i, parts);
       if (scope === 'eb') return sender.builderAction(i, parts);
+      if (scope === 'ck') return cards.button(i, parts);
       if (scope === 'g') return ['buy', 'close', 'confirmclose'].includes(parts[0]) ? premium.component(i, parts) : guides.component(i, parts);
     }
+    if (i.isModalSubmit?.() && i.customId.startsWith('sm:')) return cards.submit(i, i.customId.split(':').slice(1));
     if (i.isModalSubmit?.() && i.customId.startsWith('gm:')) return guides.submit(i, i.customId.split(':').slice(1));
     if (i.isModalSubmit?.() && i.customId.startsWith('eb:')) return sender.builderAction(i, i.customId.split(':').slice(1));
     return undefined;

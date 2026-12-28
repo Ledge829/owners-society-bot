@@ -15,6 +15,8 @@ const { createWalletCommands } = require('../modules/wallet/commands');
 const { createAfk } = require('../modules/afk');
 const brand = require('../utils/brand');
 const { createBrandStore } = require('./brandStore');
+const { createCards } = require('../modules/card');
+const { createTools } = require('../modules/tools');
 const { createPremium } = require('../modules/premium');
 const { createGuides } = require('../modules/guides');
 const { createSender } = require('../modules/sender');
@@ -42,6 +44,8 @@ function createServices(config, db, { render, pause, fetchImpl }) {
   s.sender = createSender(s);
   s.guides = createGuides(s);
   s.premium = createPremium(s);
+  s.cards = createCards(s);
+  s.tools = createTools();
   return s;
 }
 

@@ -18,4 +18,15 @@ module.exports = [
       .addUserOption((o) => o.setName('user').setDescription('Leave empty to see your own'))),
   base('afk', 'Set yourself as away')
     .addStringOption((o) => o.setName('reason').setDescription('Why you are away').setMaxLength(200)),
+  base('calc', 'Calculator')
+    .addStringOption((o) => o.setName('sum').setDescription('e.g. (20+5)*4 or 200*15%').setRequired(true).setMaxLength(200)),
+  base('avatar', "See someone's profile picture")
+    .addUserOption((o) => o.setName('user').setDescription('Leave empty for yours')),
+  base('banner', "See someone's banner")
+    .addUserOption((o) => o.setName('user').setDescription('Leave empty for yours')),
+  base('userinfo', 'Account ID and age')
+    .addUserOption((o) => o.setName('user').setDescription('Leave empty for yours')),
+  base('timestamp', 'Make a Discord time that shows in everyone\'s timezone')
+    .addStringOption((o) => o.setName('in').setDescription('From now, e.g. 30m, 2h30m, 3d')),
+  base('ping', 'Check the bot is responding'),
 ].map((command) => command.toJSON());

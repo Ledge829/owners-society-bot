@@ -16,11 +16,13 @@ const safe = (text) => String(text).slice(0, 60).replace(/([*_~`|\\<>@#[\]()])/g
 const text = (content) => new TextDisplayBuilder().setContent(content);
 
 /** Every card: heading, divided blocks, optional thumbnail, then the shared line and footer. */
-function card(title, blocks, { rows = [], emoji = EMOJI.logo, ephemeral = false, thumbnail = null } = {}) {
+function card(title, blocks, { rows = [], emoji = EMOJI.logo, ephemeral = false, thumbnail = null, thumbnailUrl = null } = {}) {
   const container = new ContainerBuilder();
   const [first = '', ...rest] = blocks;
   const head = `## ${emoji ? `${emoji} ` : ''}${title}\n${first}`;
-  const thumb = thumbnail ? brand.thumbnail(thumbnail.fallback) : { url: null, files: [] };
+  // thumbnailUrl is always shown as is (someone's avatar); thumbnail can be replaced by /brand.
+  const thumb = thumbnailUrl ? { url: thumbnailUrl, files: [] }
+    : thumbnail ? brand.thumbnail(thumbnail.fallback) : { url: null, files: [] };
   if (thumb.url) {
     container.addSectionComponents(new SectionBuilder().addTextDisplayComponents(text(head))
       .setThumbnailAccessory(new ThumbnailBuilder().setURL(thumb.url)));

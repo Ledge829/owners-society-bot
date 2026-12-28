@@ -100,5 +100,19 @@ sub(premium, 'setup', 'Choose the private premium channel and role', (s) => s
 sub(premium, 'grant', 'Give a member premium access', (s) => s.addUserOption(userOption));
 sub(premium, 'revoke', 'Remove premium access', (s) => s.addUserOption(userOption));
 
-module.exports = [prefix, staffrole, settings, automod, thresholds, ticketpanel, userservers, embed, brandCommand, guide, premium, network]
+const title = base('title', 'Titles on user cards');
+const titleOption = (o) => o.setName('title').setDescription('Which title').setRequired(true).setAutocomplete(true);
+const memberOption = (o) => o.setName('user').setDescription('Member').setRequired(true);
+sub(title, 'create', 'Create a title (owner or developer)', (s) => s.addStringOption(
+  (o) => o.setName('name').setDescription('Title name').setRequired(true).setMaxLength(50)));
+sub(title, 'delete', 'Delete a title (owner or developer)', (s) => s.addStringOption(titleOption));
+sub(title, 'give', 'Staff: give a title', (s) => s.addUserOption(memberOption).addStringOption(titleOption));
+sub(title, 'take', 'Staff: take a title away', (s) => s.addUserOption(memberOption).addStringOption(titleOption));
+
+const scam = base('scam', 'Verified scam records');
+sub(scam, 'add', 'Staff: record a verified scam', (s) => s.addUserOption(memberOption));
+sub(scam, 'remove', 'Remove a report (owner or developer)', (s) => s.addIntegerOption(
+  (o) => o.setName('report').setDescription('Report number').setRequired(true).setMinValue(1)));
+
+module.exports = [prefix, staffrole, settings, automod, thresholds, ticketpanel, userservers, embed, brandCommand, guide, premium, title, scam, network]
   .map((command) => command.toJSON());

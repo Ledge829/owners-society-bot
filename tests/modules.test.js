@@ -106,7 +106,7 @@ function world() {
   return { db, services, say, click, sent, dms, roleAdds, rendered, invites, client };
 }
 
-test('command definitions build', () => assert.equal(commands.length, 12));
+test('command definitions build', () => assert.equal(commands.length, 14));
 
 test('automod deletes whole words only and respects bypasses', async () => {
   const w = world();
@@ -513,4 +513,68 @@ test('coin emojis are uploaded when missing, and memecoins are not offered', asy
   for (const key of MENU.filter((k) => k !== 'custom' && NETWORKS[k])) assert.ok(emojis.coin(NETWORKS[key].coin), key);
   assert.ok(!NETWORKS.dogecoin && !MENU.includes('dogecoin'));
   assert.ok(isMemecoin('my PEPE bag') && isMemecoin('Dogecoin') && !isMemecoin('cold wallet'));
+});
+
+test('cards: one vote each, staff titles, verified scam records', async () => {
+  const w = world();
+  w.services.guildConfig.setStaffRole('g', 'staff', 'boss');
+  const person = (id) => ({ id, username: `name${id[0]}`, displayAvatarURL: () => `https://a/${id}` });
+  const [ann, bob] = ['111111111111111111', '222222222222222222'];
+  w.client.users.fetch = async (id) => person(id);
+  const last = async (user, content) => (await w.say(user, content)).replies;
+
+  assert.match(await last(ann, `,like <@${bob}>`), /liked/);
+  assert.match(await last(ann, `,like ${bob}`), /already liked/);
+  assert.match(await last(ann, `,dislike ${bob}`), /Changed your vote/);
+  assert.match(await last(ann, `,like ${ann}`), /cannot like yourself/);
+  assert.match(await last(ann, `,card ${bob}`), /\*\*0\*\* likes · 👎 \*\*1\*\*/);
+  assert.match(await last(ann, `,check ${bob}`), /No verified scam reports/);
+
+  const run = createInteractionHandler(w.services);
+  const step = async (user, roles, extra) => {
+    const x = interaction({
+      guildId: 'g', guild: { id: 'g', ownerId: 'boss' }, client: w.client, user: { id: user },
+      member: { roles: { cache: new Set(roles) } }, ...extra,
+    });
+    await run(x.i);
+    return text(x.out);
+  };
+  const command = (commandName, sub, values = {}) => ({
+    commandName, isChatInputCommand: () => true,
+    options: { getSubcommand: () => sub, getString: (k) => values[k], getInteger: (k) => values[k], getUser: () => person(bob) },
+  });
+  const report = (proof) => ({
+    customId: `sm:${bob}`, isModalSubmit: () => true,
+    fields: { getTextInputValue: (k) => ({ details: 'took payment, sent nothing', amount: '$5', proof })[k] },
+  });
+
+  assert.match(await step('s', ['staff'], command('title', 'create', { name: 'Legend' })), /Only the owner/);
+  await step('boss', [], command('title', 'create', { name: 'Legend' }));
+  assert.match(await step('u', [], command('title', 'give', { title: '1' })), /Only staff/);
+  await step('s', ['staff'], command('title', 'give', { title: '1' }));
+  assert.match(await last(ann, `,card ${bob}`), /Legend/);
+
+  assert.match(await step('u', [], report('https://x/1')), /Only staff/);
+  assert.match(await step('s', ['staff'], report('trust me')), /proof link/);
+  assert.match(await step('s', ['staff'], report('https://x/1')), /Saved report #1/);
+  assert.match(await last(ann, `,check ${bob}`), /took payment/);
+  assert.match(await last(ann, `,card ${bob}`), /verified scam report/);
+  assert.match(await step('s', ['staff'], command('scam', 'remove', { report: 1 })), /Only the owner/);
+  await step('boss', [], command('scam', 'remove', { report: 1 }));
+  assert.match(await last(ann, `,check ${bob}`), /No verified scam reports/);
+});
+
+test('tools: calculator is safe and works outside the server', async () => {
+  const { calculate } = require('../src/modules/tools/calc');
+  assert.equal(calculate('(20+5)*4'), 100);
+  assert.equal(calculate('200*15%'), 30);
+  assert.equal(calculate('-2^2'), -4);
+  assert.equal(calculate('2^3^2'), 512);
+  assert.equal(calculate('0.1+0.2'), 0.3);
+  for (const bad of ['process.exit()', '1/0', '2+', '(1', '']) assert.throws(() => calculate(bad), RangeError);
+  assert.equal(require('../src/modules/tools').duration('1d2h30m'), 95400);
+  const w = world();
+  const x = interaction({ commandName: 'calc', isChatInputCommand: () => true, options: { getString: () => '6*7' } });
+  await createInteractionHandler(w.services)(x.i);
+  assert.match(text(x.out), /42/);
 });
