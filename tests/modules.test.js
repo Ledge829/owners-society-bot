@@ -490,7 +490,7 @@ test('guides: separate free and premium panels, paid ticket, grant and revoke', 
   room.send = async (p) => { if (p.content) pinged = p.allowedMentions.users; };
   guild.channels.create = async () => ({ ...room, id: 't2' });
   assert.match(await step('boss', button('g:buy')), /Ticket created/);
-  assert.deepEqual(pinged, ['boss']);
+  assert.deepEqual(pinged, ['boss', 'dev']);
   assert.equal(created[0].name, 'premium-1');
 
   await step('boss', submit('gm:guide:1', 'word '.repeat(900)));
