@@ -48,24 +48,26 @@ function createPremium({ db, config, guildConfig, permissions, guides, network }
     let channel;
     try {
       const admins = await managers(guild);
+      // The buyer can also be the owner or developer; Discord rejects an ID listed twice.
+      const people = [...new Set([user.id, ...admins])];
       channel = await guild.channels.create({
         name: `premium-${user.username}`.slice(0, 90),
         type: ChannelType.GuildText,
         parent: guildConfig.get(guild.id).ticketCategoryId ?? undefined,
         permissionOverwrites: [
           { id: guild.id, type: OverwriteType.Role, deny: [P.ViewChannel] },
-          ...[...new Set([user.id, ...admins])].map((id) => ({ id, type: OverwriteType.Member, allow: MEMBER })),
+          ...people.map((id) => ({ id, type: OverwriteType.Member, allow: MEMBER })),
           { id: client.user.id, type: OverwriteType.Member, allow: [...MEMBER, P.ManageChannels] },
         ],
       });
       attach.run(channel.id, guild.id, user.id);
       await channel.send({
         ...views.card('Premium Guides', [
-          `<@${user.id}> · ${admins.map((id) => `<@${id}>`).join(' ')}`,
+          people.map((id) => `<@${id}>`).join(' · '),
           'Say that you want premium access. The **owner or developer** will give you the price and payment details here.',
           `${EMOJI.warning} Only pay using details posted in this ticket by the owner or developer. Ignore anyone who DMs you about it.`,
         ], { rows: [views.row(views.button('g:close', 'Close', ButtonStyle.Danger))] }),
-        allowedMentions: { users: [user.id, ...admins] },
+        allowedMentions: { users: people },
       });
     } catch (error) {
       console.error('Premium ticket failed:', error);
