@@ -578,3 +578,49 @@ test('tools: calculator is safe and works outside the server', async () => {
   await createInteractionHandler(w.services)(x.i);
   assert.match(text(x.out), /42/);
 });
+
+test('wallet detail: last five transfers, real totals, copy and no made-up history', async () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'osb-')), 'bot.db');
+  const ltc = `ltc1q${'a'.repeat(38)}`;
+  const eth = `0x${'1'.repeat(40)}`;
+  const ok = (body) => ({ ok: true, json: async () => body });
+  const fetchImpl = async (url) => {
+    if (url.includes('coingecko')) return ok({ litecoin: { usd: 100 }, ethereum: { usd: 10 }, binancecoin: { usd: 1 } });
+    if (url.endsWith('/txs')) {
+      return ok(Array.from({ length: 7 }, (_, n) => ({
+        txid: `tx${n}`, status: { block_time: 1000 + n }, vin: [{ prevout: { scriptpubkey_address: 'other', value: 5 } }],
+        vout: [{ scriptpubkey_address: ltc, value: 100000000 }],
+      })));
+    }
+    if (url.includes('litecoinspace')) return ok({ chain_stats: { funded_txo_sum: 700000000, spent_txo_sum: 0 } });
+    if (url.includes('eth.blockscout')) {
+      return ok({ result: [{ hash: '0xabc', timeStamp: '5', from: eth, to: '0x2', value: '1000000000000000000', isError: '0' }] });
+    }
+    if (url.includes('publicnode')) return ok({ result: '0x0' });
+    return { ok: false, status: 500 };
+  };
+  const services = createServices(config, openDatabase(file), { render: null, fetchImpl });
+  services.wallets.save('u', { asset: 'LTC', network: 'litecoin', address: ltc });
+  services.wallets.save('u', { asset: 'ETH', network: 'ethereum', address: eth });
+  services.wallets.save('u', { asset: 'BNB', network: 'bsc', address: eth });
+  const run = createInteractionHandler(services);
+  const step = async (extra) => {
+    const x = interaction(extra);
+    await run(x.i);
+    return { out: text(x.out), raw: x.out };
+  };
+  const ids = services.wallets.list('u').map((w) => String(w.id));
+  const pick = (id, action = 'pick') => step({ customId: `w:${action}:u${action === 'pick' ? ':0' : ''}`, values: [id], isStringSelectMenu: () => true });
+
+  const first = (await pick(ids[0])).out;
+  assert.match(first, /Litecoin Balance/);
+  assert.match(first, /Total Amount Received:\*\* \$700\.00/);
+  assert.equal(first.match(/View transaction/g).length, 5);
+  const second = (await pick(ids[1], 'show')).out;
+  assert.match(second, /➖ \*\*\$10\.00/);
+  assert.match(second, /Sent \(last 1\)/);
+  assert.match((await pick(ids[2])).out, /Not available for this network/);
+  assert.equal((await step({ customId: `w:copy:u:${ids[0]}`, isButton: () => true })).raw[0].content, ltc);
+  assert.match((await step({ customId: `w:copy:u:${ids[0]}`, user: { id: 'x' }, isButton: () => true })).out, /not your balances/);
+  assert.equal(require('../src/modules/wallet/history').tronHex('TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t'), '41a614f803b6fd780986a42c78ec9c7f77e6ded13c');
+});

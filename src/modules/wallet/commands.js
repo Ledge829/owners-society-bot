@@ -1,12 +1,13 @@
 'use strict';
 
 const {
-  StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, ButtonStyle, MessageFlags,
+  StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags,
 } = require('discord.js');
 const views = require('../network/views');
 const { EMOJI } = require('../../utils/ui');
 const emojis = require('../../utils/emojis');
 const { NETWORKS, TOKENS, MENU, assetOf, labelOf, isLive, addressError, isMemecoin } = require('./chains');
+const { addressUrl, txUrl } = require('./history');
 
 /** Adds the coin emoji to a select option when the bot can find it. */
 const withCoin = (option, asset) => {
@@ -18,7 +19,7 @@ const usd = (n) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, max
 const plain = (text) => views.safe(text ?? '');
 const edit = (payload) => ({ ...payload, flags: MessageFlags.IsComponentsV2 });
 
-function createWalletCommands({ wallets, value }) {
+function createWalletCommands({ wallets, value, history }) {
   const card = (title, blocks, options = {}) => views.card(title, blocks, options);
   const notice = (body) => card('Wallet Vault', [body], { ephemeral: true });
   const menu = (id, placeholder, options) => views.row(
@@ -93,6 +94,52 @@ function createWalletCommands({ wallets, value }) {
     ], options);
   }
 
+  const coins = (n) => n.toLocaleString('en-US', { maximumFractionDigits: 8 });
+
+  /** One wallet in detail: balance, totals and the last five transfers. */
+  async function detailView(userId, wallet) {
+    const [[priced], past] = await Promise.all([value([wallet]), history(wallet)]);
+    const { asset, network } = wallet;
+    const money = (n) => (priced.price === null ? `${coins(n)} ${asset}` : `${usd(n * priced.price)} (${coins(n)} ${asset})`);
+    const live = isLive(wallet);
+
+    const facts = [`**Network:** ${NETWORKS[network].name}`];
+    facts.push(`**Confirmed Balance:** ${!live ? 'Address only' : priced.amount === null ? 'Unavailable right now' : money(priced.amount)}`);
+    if (past?.pending) facts.push(`**Pending:** ${past.pending > 0 ? '+' : '-'}${money(Math.abs(past.pending))}`);
+    if (past?.received !== undefined) {
+      facts.push(`**Total Amount Received:** ${money(past.received)}`, `**Total Amount Sent:** ${money(past.sent)}`);
+    } else if (past?.list.length) {
+      // Only the newest transfers are known here, so these are not lifetime totals.
+      const total = (sign) => past.list.reduce((n, t) => (Math.sign(t.amount) === sign ? n + Math.abs(t.amount) : n), 0);
+      facts.push(`**Received (last ${past.list.length}):** ${money(total(1))}`, `**Sent (last ${past.list.length}):** ${money(total(-1))}`);
+    }
+    if (priced.price !== null) facts.push(`**${asset} Price:** ${usd(priced.price)}`);
+
+    let transfers;
+    if (past === undefined) transfers = live ? 'Not available for this network. Open the explorer below.' : 'Not tracked for this wallet.';
+    else if (past === null) transfers = 'Could not load them right now. Try again in a minute, or open the explorer.';
+    else if (!past.list.length) transfers = 'No recent transfers found.';
+    else {
+      transfers = past.list.map((t) => `${t.amount > 0 ? '➕' : '➖'} **${money(Math.abs(t.amount))}** - [View transaction](${txUrl(network, t.hash)})${t.time ? ` · <t:${t.time}:R>` : ' · pending'}`).join('\n');
+    }
+
+    const list = wallets.list(userId);
+    const buttons = [views.button(`w:copy:${userId}:${wallet.id}`, 'Copy Address', ButtonStyle.Primary)];
+    const url = addressUrl(wallet);
+    if (url) buttons.push(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Explorer').setURL(url));
+    return card(`${TOKENS[asset] ? asset : NETWORKS[network].name} Balance`, [
+      `${wallet.label ? `**${plain(wallet.label)}**\n` : ''}\`${wallet.address}\``,
+      facts.join('\n'),
+      `**Recent transfers**\n${transfers}${priced.price === null ? '' : "\n-# Dollar values use today's price."}`,
+    ], {
+      emoji: emojis.tag(asset).trim() || EMOJI.logo,
+      rows: [
+        menu(`w:show:${userId}`, 'Switch wallet', walletOptions(list).map((o) => ({ ...o, default: o.value === String(wallet.id) }))),
+        views.row(...buttons),
+      ],
+    });
+  }
+
   return {
     setaddy: (i) => i.reply(manager(i.user.id)),
 
@@ -144,15 +191,18 @@ function createWalletCommands({ wallets, value }) {
         await i.deferUpdate();
         return i.editReply(edit(await balancesView(a, b === '1')));
       }
-      if (action === 'pick') {
+      if (action === 'pick' || action === 'show') {
         const wallet = wallets.find(a, i.values[0]);
         if (!wallet) return i.reply(notice('That wallet was removed.'));
-        await i.deferReply({ flags: MessageFlags.Ephemeral });
-        const [priced] = await value([wallet]);
-        const balance = !isLive(wallet) ? 'Address only, no live balance.'
-          : priced.amount === null ? 'Balance unavailable right now.'
-            : `**${priced.amount.toLocaleString('en-US', { maximumFractionDigits: 8 })} ${wallet.asset}** ${emojis.tag(wallet.asset).trim()}${priced.usd === null ? '' : ` · ${usd(priced.usd)}`}`;
-        return i.editReply(edit(addressCard(wallet, [balance])));
+        // "pick" opens a private card from /mybal; "show" switches wallet on that card.
+        if (action === 'show') await i.deferUpdate();
+        else await i.deferReply({ flags: MessageFlags.Ephemeral });
+        return i.editReply(edit(await detailView(a, wallet)));
+      }
+      if (action === 'copy') {
+        const wallet = wallets.find(a, b);
+        // Plain text, so it can be long-pressed and copied on a phone.
+        return i.reply(wallet ? { content: wallet.address, flags: MessageFlags.Ephemeral } : notice('That wallet was removed.'));
       }
       return undefined;
     },

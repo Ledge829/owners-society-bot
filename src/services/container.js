@@ -10,6 +10,7 @@ const { createQuoteCommands } = require('../modules/quote/commands');
 const { createNetwork } = require('../modules/network/service');
 const { createTickets } = require('../modules/network/tickets');
 const { createWalletStore } = require('../modules/wallet/store');
+const { createHistory } = require('../modules/wallet/history');
 const { createBalances } = require('../modules/wallet/balances');
 const { createWalletCommands } = require('../modules/wallet/commands');
 const { createAfk } = require('../modules/afk');
@@ -39,7 +40,7 @@ function createServices(config, db, { render, pause, fetchImpl }) {
   s.tickets = createTickets(s);
   s.checkInvites = createInviteHealth({ network: s.network, guildConfig, pause });
   s.wallets = createWalletStore(db);
-  s.walletCommands = createWalletCommands({ wallets: s.wallets, value: createBalances({ fetchImpl }) });
+  s.walletCommands = createWalletCommands({ wallets: s.wallets, value: createBalances({ fetchImpl }), history: createHistory({ fetchImpl }) });
   s.afk = createAfk({ db, automod: s.automod, guildId: config.guildId });
   s.sender = createSender(s);
   s.guides = createGuides(s);

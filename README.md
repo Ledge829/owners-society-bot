@@ -55,6 +55,8 @@ in the server, because bots cannot read other people's DMs.
 
 Balances come from free public endpoints (CoinGecko, mempool.space, litecoinspace, PublicNode and others).
 They can be rate limited, in which case the balance shows as unavailable. Zcash, Sui and Custom are address-only.
+Picking a wallet in `/mybal` shows the last 5 transfers (not on BNB Smart Chain or Hyperliquid, which only get an
+explorer link). Lifetime totals are shown for Bitcoin and Litecoin only.
 
 ## Coin emojis
 On startup the bot uses emojis named after each coin (`Litecoin`, `Sol`, `Tether`, `BnB`, `UsdC`, …). Missing ones are

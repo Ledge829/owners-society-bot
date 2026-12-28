@@ -1,6 +1,7 @@
 'use strict';
 
 const { NETWORKS, TOKENS, PRICE_IDS } = require('./chains');
+const { createHttp, scale } = require('./http');
 
 const TTL_MS = 60_000;
 
@@ -8,22 +9,8 @@ const TTL_MS = 60_000;
 function createBalances({ fetchImpl = fetch } = {}) {
   const cache = new Map();
 
-  async function json(url, body) {
-    const response = await fetchImpl(url, {
-      signal: AbortSignal.timeout(8000),
-      ...(body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
-    });
-    if (!response.ok) throw new Error(`HTTP ${response.status} from ${new URL(url).host}`);
-    return response.json();
-  }
+  const { json, rpc } = createHttp(fetchImpl);
 
-  async function rpc(url, method, params) {
-    const data = await json(url, { jsonrpc: '2.0', id: 1, method, params });
-    if (data.error || data.result === undefined) throw new Error(`${method} failed`);
-    return data.result;
-  }
-
-  const scale = (raw, decimals) => Number(BigInt(raw)) / 10 ** decimals;
   const need = (value) => {
     if (value === undefined || value === null) throw new Error('Unexpected response');
     return value;
@@ -91,11 +78,12 @@ function createBalances({ fetchImpl = fetch } = {}) {
 
   /** Adds amount and usd to each wallet. */
   return async function value(wallets) {
+    if (!wallets.length) return [];
     const table = await prices();
     return Promise.all(wallets.map(async (w) => {
       const units = await amount(w);
       const price = table?.[PRICE_IDS[w.asset]]?.usd;
-      return { ...w, amount: units, usd: units !== null && price !== undefined ? units * price : null };
+      return { ...w, amount: units, price: price ?? null, usd: units !== null && price !== undefined ? units * price : null };
     }));
   };
 }
