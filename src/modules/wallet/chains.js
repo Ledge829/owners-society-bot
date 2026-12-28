@@ -78,6 +78,13 @@ const isLive = (wallet) => Boolean(NETWORKS[wallet.network].kind);
 const MEMECOIN = /(?<![a-z])(doge(coin)?|shib(a ?inu)?|pepe(coin)?|bonk|floki|dog ?wif ?hat|wif|meme ?(coin|token)s?|pump ?\.? ?fun|popcat|fartcoin)(?![a-z])/i;
 const isMemecoin = (text) => MEMECOIN.test(text);
 
+/** Best guess from the address alone. 0x addresses work on many chains, so Ethereum is assumed. */
+function detectNetwork(address) {
+  const order = [['btc', 'bitcoin'], ['ltc', 'litecoin'], ['tron', 'tron'], ['xrp', 'xrp'], ['zcash', 'zcash'],
+    ['evm', 'ethereum'], ['solana', 'solana']];
+  return order.find(([rule]) => ADDRESS[rule].test(address))?.[1] ?? null;
+}
+
 /** Returns an error message, or null. Secrets are refused before anything is stored. */
 function addressError(network, address) {
   if (/\s/.test(address)) return 'Addresses have no spaces. Never enter a seed phrase.';
@@ -88,4 +95,4 @@ function addressError(network, address) {
   return ADDRESS[rule].test(address) ? null : `That is not a valid ${NETWORKS[network].name} address.`;
 }
 
-module.exports = { NETWORKS, TOKENS, PRICE_IDS, MENU, assetOf, labelOf, isLive, addressError, isMemecoin };
+module.exports = { NETWORKS, TOKENS, PRICE_IDS, MENU, assetOf, labelOf, isLive, addressError, isMemecoin, detectNetwork };

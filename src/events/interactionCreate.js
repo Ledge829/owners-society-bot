@@ -204,7 +204,7 @@ function createInteractionHandler(services) {
   // Freezing only pauses tickets; lookups and staff management keep working.
   const NETWORK_COMMANDS = new Set(['ticketpanel']);
   const TOOLS = new Set(['calc', 'avatar', 'banner', 'userinfo', 'timestamp', 'ping']);
-  const PERSONAL = new Set(['setaddy', 'mybal', 'addy', 'afk', 'user', ...TOOLS]);
+  const PERSONAL = new Set(['setaddy', 'mybal', 'bal', 'addy', 'afk', 'user', ...TOOLS]);
 
   /** Wallet, AFK, network lookup and tools work anywhere; everything else only in the home server. */
   function isPersonal(i) {

@@ -6,7 +6,7 @@ const {
 const views = require('../network/views');
 const { EMOJI } = require('../../utils/ui');
 const emojis = require('../../utils/emojis');
-const { NETWORKS, TOKENS, MENU, assetOf, labelOf, isLive, addressError, isMemecoin } = require('./chains');
+const { NETWORKS, TOKENS, MENU, assetOf, labelOf, isLive, addressError, isMemecoin, detectNetwork } = require('./chains');
 const { addressUrl, txUrl } = require('./history');
 
 /** Adds the coin emoji to a select option when the bot can find it. */
@@ -96,7 +96,10 @@ function createWalletCommands({ wallets, value, history }) {
 
   const coins = (n) => n.toLocaleString('en-US', { maximumFractionDigits: 8 });
 
-  /** One wallet in detail: balance, totals and the last five transfers. */
+  /**
+   * One wallet in detail: balance, totals and the last five transfers.
+   * A wallet without an id was typed into /bal and is not saved.
+   */
   async function detailView(userId, wallet) {
     const [[priced], past] = await Promise.all([value([wallet]), history(wallet)]);
     const { asset, network } = wallet;
@@ -123,8 +126,11 @@ function createWalletCommands({ wallets, value, history }) {
       transfers = past.list.map((t) => `${t.amount > 0 ? '➕' : '➖'} **${money(Math.abs(t.amount))}** - [View transaction](${txUrl(network, t.hash)})${t.time ? ` · <t:${t.time}:R>` : ' · pending'}`).join('\n');
     }
 
-    const list = wallets.list(userId);
-    const buttons = [views.button(`w:copy:${userId}:${wallet.id}`, 'Copy Address', ButtonStyle.Primary)];
+    const saved = wallet.id !== undefined;
+    const buttons = [];
+    const copyId = saved ? `w:copy:${userId}:${wallet.id}` : `w:addr:${wallet.address}`;
+    // Discord limits button ids to 100 characters; very long addresses are copied from the text.
+    if (copyId.length <= 100) buttons.push(views.button(copyId, 'Copy Address', ButtonStyle.Primary));
     const url = addressUrl(wallet);
     if (url) buttons.push(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Explorer').setURL(url));
     return card(`${TOKENS[asset] ? asset : NETWORKS[network].name} Balance`, [
@@ -134,8 +140,9 @@ function createWalletCommands({ wallets, value, history }) {
     ], {
       emoji: emojis.tag(asset).trim() || EMOJI.logo,
       rows: [
-        menu(`w:show:${userId}`, 'Switch wallet', walletOptions(list).map((o) => ({ ...o, default: o.value === String(wallet.id) }))),
-        views.row(...buttons),
+        ...(saved ? [menu(`w:show:${userId}`, 'Switch wallet',
+          walletOptions(wallets.list(userId)).map((o) => ({ ...o, default: o.value === String(wallet.id) })))] : []),
+        ...(buttons.length ? [views.row(...buttons)] : []),
       ],
     });
   }
@@ -146,6 +153,22 @@ function createWalletCommands({ wallets, value, history }) {
     async mybal(i) {
       await i.deferReply();
       return i.editReply(edit(await balancesView(i.user.id, false)));
+    },
+
+    async bal(i) {
+      const address = i.options.getString('address', true).trim();
+      const token = i.options.getString('coin');
+      const network = i.options.getString('network') ?? detectNetwork(address);
+      // Errors are private, so a pasted secret is never shown to others.
+      if (!network) {
+        return i.reply(notice(addressError('custom', address)
+          ?? 'I cannot tell which network that is. Pick one in the `network` option.'));
+      }
+      const problem = addressError(network, address);
+      if (problem) return i.reply(notice(problem));
+      if (token && !TOKENS[token]?.[network]) return i.reply(notice(`${token} is not supported on ${NETWORKS[network].name}.`));
+      await i.deferReply();
+      return i.editReply(edit(await detailView(i.user.id, { asset: assetOf(network, token), network, address, label: null })));
     },
 
     async addy(i) {
@@ -185,6 +208,8 @@ function createWalletCommands({ wallets, value, history }) {
         const done = wallets.remove(i.user.id, i.values[0]);
         return i.update(edit(card('Wallet Vault', [done ? 'Wallet removed.' : 'That wallet is already gone.'], { rows: [views.row(views.button('w:back', 'Back'))] })));
       }
+      // Anyone may copy an address shown by /bal.
+      if (action === 'addr') return i.reply({ content: a, flags: MessageFlags.Ephemeral });
       // Balance buttons belong to whoever ran /mybal.
       if (i.user.id !== a) return i.reply(notice('These are not your balances. Use `/mybal`.'));
       if (action === 'hide') {

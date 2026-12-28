@@ -36,6 +36,7 @@ Staff actions need the staff role, including for the owner.
 | `/title create` / `delete` | owner, developer |
 | `/title give` / `take`, `/scam add` | staff, owner, developer |
 | `/scam remove` | owner, developer |
+| `/bal address [network] [coin]` | anyone, also in DMs |
 | `/calc`, `/avatar`, `/banner`, `/userinfo`, `/timestamp`, `/ping` | anyone, also in DMs |
 | `/automod …` | owner, developer |
 | `/prefix`, `/staffrole`, `/settings`, `/thresholds`, `/ticketpanel` | owner, developer |

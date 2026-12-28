@@ -622,5 +622,18 @@ test('wallet detail: last five transfers, real totals, copy and no made-up histo
   assert.match((await pick(ids[2])).out, /Not available for this network/);
   assert.equal((await step({ customId: `w:copy:u:${ids[0]}`, isButton: () => true })).raw[0].content, ltc);
   assert.match((await step({ customId: `w:copy:u:${ids[0]}`, user: { id: 'x' }, isButton: () => true })).out, /not your balances/);
+  const bal = (values) => step({
+    commandName: 'bal', isChatInputCommand: () => true, options: { getString: (k) => values[k] ?? null },
+  });
+  const seen = (await bal({ address: ltc })).out;
+  assert.match(seen, /Litecoin Balance/);
+  assert.doesNotMatch(seen, /Switch wallet/);
+  assert.match((await step({ customId: `w:addr:${ltc}`, user: { id: 'x' }, isButton: () => true })).raw[0].content, /^ltc1q/);
+  assert.match((await bal({ address: eth })).out, /Ethereum Balance/);
+  assert.match((await bal({ address: eth, network: 'bsc', coin: 'USDT' })).out, /USDT Balance/);
+  assert.match((await bal({ address: `0x${'a'.repeat(64)}` })).out, /private key/);
+  assert.match((await bal({ address: ltc, coin: 'USDT' })).out, /not supported/);
+  assert.equal(services.wallets.list('u').length, 3);
+
   assert.equal(require('../src/modules/wallet/history').tronHex('TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t'), '41a614f803b6fd780986a42c78ec9c7f77e6ded13c');
 });
