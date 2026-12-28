@@ -58,8 +58,8 @@ client.once(Events.ClientReady, (ready) => {
     if (guild.vanityURLCode) brand.setDefaultLink(`https://discord.gg/${guild.vanityURLCode}`);
     await emojis.load(ready, config.guildId);
   })();
-  // Retry icons that could not be downloaded at startup.
-  every(60 * 60_000, () => emojis.upload(ready));
+  // Retry icons that could not be downloaded at startup. Not every(): that would run now, alongside load().
+  timers.push(setInterval(safely(() => emojis.upload(ready)), 60 * 60_000));
   every(30_000, () => tickets.closeDue(ready));
   every(60 * 60_000, () => snipe.purge());
   every(60 * 60_000, () => checkInvites(ready));
