@@ -487,10 +487,11 @@ test('guides: separate free and premium panels, paid ticket, grant and revoke', 
 
   // The owner buying must not be pinged twice: Discord rejects the whole message.
   let pinged;
-  room.send = async (p) => { pinged = p.allowedMentions?.users; };
+  room.send = async (p) => { if (p.content) pinged = p.allowedMentions.users; };
   guild.channels.create = async () => ({ ...room, id: 't2' });
   assert.match(await step('boss', button('g:buy')), /Ticket created/);
-  assert.equal(new Set(pinged).size, pinged.length);
+  assert.deepEqual(pinged, ['boss']);
+  assert.equal(created[0].name, 'premium-1');
 
   await step('boss', submit('gm:guide:1', 'word '.repeat(900)));
   assert.match(await step('u', pick('1')), /Next \(1\/2\)/);

@@ -98,6 +98,8 @@ const MIGRATIONS = [
    CREATE TABLE premium_tickets (
      guild_id TEXT NOT NULL, user_id TEXT NOT NULL, channel_id TEXT, opened_at INTEGER NOT NULL,
      PRIMARY KEY (guild_id, user_id));`,
+
+  `ALTER TABLE guide_settings ADD COLUMN premium_tickets INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 function transaction(db, work) {

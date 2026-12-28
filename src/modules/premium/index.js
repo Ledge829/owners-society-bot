@@ -16,6 +16,7 @@ function createPremium({ db, config, guildConfig, permissions, guides, network }
   const ticketIn = db.prepare('SELECT * FROM premium_tickets WHERE guild_id = ? AND channel_id = ?');
   const reserve = db.prepare('INSERT OR IGNORE INTO premium_tickets (guild_id, user_id, opened_at) VALUES (?, ?, ?)');
   const attach = db.prepare('UPDATE premium_tickets SET channel_id = ? WHERE guild_id = ? AND user_id = ?');
+  const nextNumber = db.prepare('UPDATE guide_settings SET premium_tickets = premium_tickets + 1 WHERE guild_id = ? RETURNING premium_tickets AS n');
   const drop = db.prepare('DELETE FROM premium_tickets WHERE guild_id = ? AND user_id = ?');
   const grantRow = db.prepare('INSERT OR REPLACE INTO premium_members (guild_id, user_id, granted_by, granted_at) VALUES (?, ?, ?, ?)');
   const revokeRow = db.prepare('DELETE FROM premium_members WHERE guild_id = ? AND user_id = ?');
@@ -48,10 +49,12 @@ function createPremium({ db, config, guildConfig, permissions, guides, network }
     let channel;
     try {
       const admins = await managers(guild);
+      guides.settings(guild.id); // makes sure the counter row exists
+      const { n: number } = nextNumber.get(guild.id);
       // The buyer can also be the owner or developer; Discord rejects an ID listed twice.
       const people = [...new Set([user.id, ...admins])];
       channel = await guild.channels.create({
-        name: `premium-${user.username}`.slice(0, 90),
+        name: `premium-${number}`,
         type: ChannelType.GuildText,
         parent: guildConfig.get(guild.id).ticketCategoryId ?? undefined,
         permissionOverwrites: [
@@ -61,14 +64,12 @@ function createPremium({ db, config, guildConfig, permissions, guides, network }
         ],
       });
       attach.run(channel.id, guild.id, user.id);
-      await channel.send({
-        ...views.card('Premium Guides', [
-          people.map((id) => `<@${id}>`).join(' · '),
+      // A plain message pings reliably; the card below carries no mentions.
+      await channel.send({ content: people.map((id) => `<@${id}>`).join(' '), allowedMentions: { users: people } });
+      await channel.send(views.card('Premium Guides', [
           'Say that you want premium access. The **owner or developer** will give you the price and payment details here.',
           `${EMOJI.warning} Only pay using details posted in this ticket by the owner or developer. Ignore anyone who DMs you about it.`,
-        ], { rows: [views.row(views.button('g:close', 'Close', ButtonStyle.Danger))] }),
-        allowedMentions: { users: people },
-      });
+      ], { rows: [views.row(views.button('g:close', 'Close', ButtonStyle.Danger))] }));
     } catch (error) {
       console.error('Premium ticket failed:', error);
       drop.run(guild.id, user.id);
@@ -137,10 +138,12 @@ function createPremium({ db, config, guildConfig, permissions, guides, network }
       grantRow.run(i.guildId, user.id, i.user.id, Date.now());
       network.audit(i.guildId, i.user.id, 'premium.grant', { user: user.id });
       const ticket = await channelOf(i.guild, ticketOf.get(i.guildId, user.id)?.channel_id);
-      await ticket?.send({
-        ...views.card('Premium unlocked', [`<@${user.id}> your premium access is active${channelId ? `: <#${channelId}>` : '.'}`]),
-        allowedMentions: { users: [user.id] },
-      }).catch(() => {});
+      try {
+        await ticket?.send({ content: `<@${user.id}>`, allowedMentions: { users: [user.id] } });
+        await ticket?.send(views.card('Premium unlocked', [`Your premium access is active${channelId ? `: <#${channelId}>` : '.'}`]));
+      } catch (error) {
+        console.warn(`Could not post in the premium ticket: ${error.message}`);
+      }
       return note(`<@${user.id}> now has premium access.`);
     },
 
