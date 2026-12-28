@@ -1,5 +1,7 @@
 'use strict';
 
+const { NETWORKS } = require('./chains');
+
 const MAX_WALLETS = 25;
 
 function createWalletStore(db) {
@@ -10,12 +12,16 @@ function createWalletStore(db) {
   const exists = db.prepare('SELECT 1 FROM wallets WHERE user_id = ? AND asset = ? AND network = ? AND address = ?');
   const remove = db.prepare('DELETE FROM wallets WHERE user_id = ? AND id = ?');
 
+  // Wallets on a network that is no longer offered stay in the database but are not shown.
+  const offered = (wallet) => Boolean(wallet && NETWORKS[wallet.network]);
+  const listed = (userId) => list.all(userId).filter(offered);
+
   return {
-    list: (userId) => list.all(userId),
-    find: (userId, id) => find.get(userId, Number(id)),
+    list: listed,
+    find: (userId, id) => { const row = find.get(userId, Number(id)); return offered(row) ? row : undefined; },
     /** false when the user is at the limit. */
     save(userId, { asset, network, address, label }) {
-      if (!exists.get(userId, asset, network, address) && list.all(userId).length >= MAX_WALLETS) return false;
+      if (!exists.get(userId, asset, network, address) && listed(userId).length >= MAX_WALLETS) return false;
       insert.run(userId, asset, network, address, label || null, Date.now());
       return true;
     },

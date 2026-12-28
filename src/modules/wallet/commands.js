@@ -6,12 +6,12 @@ const {
 const views = require('../network/views');
 const { EMOJI } = require('../../utils/ui');
 const emojis = require('../../utils/emojis');
-const { NETWORKS, TOKENS, MENU, assetOf, labelOf, isLive, addressError } = require('./chains');
+const { NETWORKS, TOKENS, MENU, assetOf, labelOf, isLive, addressError, isMemecoin } = require('./chains');
 
 /** Adds the coin emoji to a select option when the bot can find it. */
 const withCoin = (option, asset) => {
-  const emoji = emojis.coin(asset);
-  return emoji ? { ...option, emoji: { id: emoji.id, name: emoji.name } } : option;
+  const emoji = asset === 'CUSTOM' ? { name: '🌐' } : emojis.coin(asset);
+  return emoji ? { ...option, emoji: emoji.id ? { id: emoji.id, name: emoji.name } : { name: emoji.name } } : option;
 };
 const coinOf = (network) => NETWORKS[network].coin;
 const usd = (n) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -42,7 +42,7 @@ function createWalletCommands({ wallets, value }) {
   }
 
   function networkPicker(asset) {
-    return card(`Add ${asset}`, [`Choose the network that holds your ${asset}.`], {
+    return card(`${emojis.tag(asset)}Add ${asset}`, [`Choose the network that holds your ${emojis.tag(asset)}${asset}.`], {
       ephemeral: true,
       rows: [
         menu('w:token', `Choose a network for ${asset}`, Object.keys(TOKENS[asset]).map((key) => withCoin(
@@ -130,6 +130,7 @@ function createWalletCommands({ wallets, value }) {
         const problem = addressError(network, address);
         if (problem) return i.reply(notice(problem));
         const label = i.fields.getTextInputValue('label').trim();
+        if (isMemecoin(label)) return i.reply(notice('Memecoins are not supported here.'));
         if (!wallets.save(i.user.id, { asset, network, address, label })) return i.reply(notice('You have 25 wallets. Remove one first.'));
         return i.reply(notice(`Saved ${emojis.tag(asset)}**${asset} · ${NETWORKS[network].name}**\n\`${address}\``));
       }
@@ -150,7 +151,7 @@ function createWalletCommands({ wallets, value }) {
         const [priced] = await value([wallet]);
         const balance = !isLive(wallet) ? 'Address only, no live balance.'
           : priced.amount === null ? 'Balance unavailable right now.'
-            : `**${priced.amount.toLocaleString('en-US', { maximumFractionDigits: 8 })} ${wallet.asset}**${priced.usd === null ? '' : ` · ${usd(priced.usd)}`}`;
+            : `**${priced.amount.toLocaleString('en-US', { maximumFractionDigits: 8 })} ${wallet.asset}** ${emojis.tag(wallet.asset).trim()}${priced.usd === null ? '' : ` · ${usd(priced.usd)}`}`;
         return i.editReply(edit(addressCard(wallet, [balance])));
       }
       return undefined;

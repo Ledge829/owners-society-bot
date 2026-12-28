@@ -86,6 +86,11 @@ const MIGRATIONS = [
    CREATE TABLE panels (
      id INTEGER PRIMARY KEY, guild_id TEXT NOT NULL, data TEXT NOT NULL,
      created_by TEXT NOT NULL, created_at INTEGER NOT NULL);`,
+
+  `CREATE TABLE guides (
+     id INTEGER PRIMARY KEY, guild_id TEXT NOT NULL, name TEXT NOT NULL, emoji TEXT NOT NULL,
+     free TEXT, premium TEXT, UNIQUE (guild_id, name));
+   CREATE TABLE guide_settings (guild_id TEXT PRIMARY KEY, intro TEXT, premium_role_id TEXT);`,
 ];
 
 function transaction(db, work) {

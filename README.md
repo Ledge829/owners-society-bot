@@ -31,6 +31,7 @@ Staff actions need the staff role, including for the owner.
 | `/user servers [user]` | anyone, also in DMs |
 | `/userservers add` / `remove` | staff |
 | `/embed create` / `json`, `/brand set` / `reset` | owner, developer |
+| `/guide …` | owner, developer |
 | `/automod …` | owner, developer |
 | `/prefix`, `/staffrole`, `/settings`, `/thresholds`, `/ticketpanel` | owner, developer |
 
@@ -51,8 +52,12 @@ Balances come from free public endpoints (CoinGecko, mempool.space, litecoinspac
 They can be rate limited, in which case the balance shows as unavailable. Zcash, Sui and Custom are address-only.
 
 ## Coin emojis
-Upload emojis named `Litecoin`, `Sol`, `Tether`, `BnB` and `UsdC` in Developer Portal → your app → Emojis
-(or to the server), then redeploy.
+On startup the bot uses emojis named after each coin (`Litecoin`, `Sol`, `Tether`, `BnB`, `UsdC`, …). Missing ones are
+downloaded from CoinGecko and uploaded to the application automatically. Memecoins are not supported.
+
+## Owner guides
+`/guide panel` posts the panel. `/guide add`, `remove`, `content` (free or premium, typed or from a .txt/.md file),
+`intro` and `premiumrole` manage it. Owner and developer only; anyone can read free guides.
 
 ## JSON for /embed json
 ```json

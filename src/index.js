@@ -58,6 +58,8 @@ client.once(Events.ClientReady, (ready) => {
     if (guild.vanityURLCode) brand.setDefaultLink(`https://discord.gg/${guild.vanityURLCode}`);
     await emojis.load(ready, config.guildId);
   })();
+  // Retry icons that could not be downloaded at startup.
+  every(60 * 60_000, () => emojis.upload(ready));
   every(30_000, () => tickets.closeDue(ready));
   every(60 * 60_000, () => snipe.purge());
   every(60 * 60_000, () => checkInvites(ready));

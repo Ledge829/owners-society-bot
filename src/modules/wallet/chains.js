@@ -5,7 +5,6 @@ const ADDRESS = {
   evm: /^0x[0-9a-fA-F]{40}$/,
   btc: new RegExp(`^(bc1[a-z0-9]{11,71}|[13]${BASE58}{25,34})$`),
   ltc: new RegExp(`^(ltc1[a-z0-9]{11,71}|[LM3]${BASE58}{26,33})$`),
-  doge: new RegExp(`^[DA9]${BASE58}{33}$`),
   solana: new RegExp(`^${BASE58}{32,44}$`),
   tron: new RegExp(`^T${BASE58}{33}$`),
   xrp: new RegExp(`^r${BASE58}{24,34}$`),
@@ -25,7 +24,6 @@ const NETWORKS = {
   sui: { name: 'Sui', kind: null, address: 'sui', coin: 'SUI' },
   hyperliquid: { name: 'Hyperliquid', kind: 'evm', address: 'evm', coin: 'HYPE', rpc: 'https://rpc.hyperliquid.xyz/evm' },
   xrp: { name: 'XRP Ledger', kind: 'xrp', address: 'xrp', coin: 'XRP' },
-  dogecoin: { name: 'Dogecoin', kind: 'doge', address: 'doge', coin: 'DOGE' },
   tron: { name: 'Tron', kind: 'tron', address: 'tron', coin: 'TRX' },
   base: { name: 'Base', kind: 'evm', address: 'evm', coin: 'ETH', rpc: 'https://base-rpc.publicnode.com' },
   arbitrum: { name: 'Arbitrum One', kind: 'evm', address: 'evm', coin: 'ETH', rpc: 'https://arbitrum-one-rpc.publicnode.com' },
@@ -61,7 +59,7 @@ const TOKENS = {
 };
 
 const PRICE_IDS = {
-  BTC: 'bitcoin', LTC: 'litecoin', DOGE: 'dogecoin', ETH: 'ethereum', BNB: 'binancecoin', SOL: 'solana',
+  BTC: 'bitcoin', LTC: 'litecoin', ETH: 'ethereum', BNB: 'binancecoin', SOL: 'solana',
   XRP: 'ripple', TRX: 'tron', POL: 'polygon-ecosystem-token', AVAX: 'avalanche-2', HYPE: 'hyperliquid',
   USDT: 'tether', USDC: 'usd-coin',
 };
@@ -69,12 +67,16 @@ const PRICE_IDS = {
 /** The add menu, in order. */
 const MENU = [
   'litecoin', 'USDT', 'bsc', 'solana', 'ethereum', 'bitcoin', 'zcash', 'USDC', 'sui', 'hyperliquid',
-  'xrp', 'dogecoin', 'tron', 'base', 'arbitrum', 'polygon', 'avalanche', 'optimism', 'custom',
+  'xrp', 'tron', 'base', 'arbitrum', 'polygon', 'avalanche', 'optimism', 'custom',
 ];
 
 const assetOf = (network, token) => token ?? NETWORKS[network].coin;
 const labelOf = (wallet) => `${wallet.asset} · ${NETWORKS[wallet.network].name}`;
 const isLive = (wallet) => Boolean(NETWORKS[wallet.network].kind);
+
+// Owners Society does not support memecoins: none are offered, and wallets cannot be labelled as one.
+const MEMECOIN = /(?<![a-z])(doge(coin)?|shib(a ?inu)?|pepe(coin)?|bonk|floki|dog ?wif ?hat|wif|meme ?(coin|token)s?|pump ?\.? ?fun|popcat|fartcoin)(?![a-z])/i;
+const isMemecoin = (text) => MEMECOIN.test(text);
 
 /** Returns an error message, or null. Secrets are refused before anything is stored. */
 function addressError(network, address) {
@@ -86,4 +88,4 @@ function addressError(network, address) {
   return ADDRESS[rule].test(address) ? null : `That is not a valid ${NETWORKS[network].name} address.`;
 }
 
-module.exports = { NETWORKS, TOKENS, PRICE_IDS, MENU, assetOf, labelOf, isLive, addressError };
+module.exports = { NETWORKS, TOKENS, PRICE_IDS, MENU, assetOf, labelOf, isLive, addressError, isMemecoin };

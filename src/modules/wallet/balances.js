@@ -36,10 +36,6 @@ function createBalances({ fetchImpl = fetch } = {}) {
   const lookups = {
     btc: (w) => utxo('mempool.space', w.address),
     ltc: (w) => utxo('litecoinspace.org', w.address),
-    async doge(w) {
-      const data = await json(`https://api.blockcypher.com/v1/doge/main/addrs/${w.address}/balance`);
-      return scale(need(data.balance), 8);
-    },
     async evm(w, token) {
       const { rpc: url } = NETWORKS[w.network];
       if (!token) return scale(await rpc(url, 'eth_getBalance', [w.address, 'latest']), 18);

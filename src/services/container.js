@@ -15,6 +15,7 @@ const { createWalletCommands } = require('../modules/wallet/commands');
 const { createAfk } = require('../modules/afk');
 const brand = require('../utils/brand');
 const { createBrandStore } = require('./brandStore');
+const { createGuides } = require('../modules/guides');
 const { createSender } = require('../modules/sender');
 const { createInviteHealth } = require('../modules/network/health');
 
@@ -38,6 +39,7 @@ function createServices(config, db, { render, pause, fetchImpl }) {
   s.walletCommands = createWalletCommands({ wallets: s.wallets, value: createBalances({ fetchImpl }) });
   s.afk = createAfk({ db, automod: s.automod, guildId: config.guildId });
   s.sender = createSender(s);
+  s.guides = createGuides(s);
   return s;
 }
 

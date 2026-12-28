@@ -77,5 +77,21 @@ sub(brandCommand, 'set', 'Change the look of every embed', (s) => s
   .addStringOption((o) => o.setName('link').setDescription('Link shown under the line').setMaxLength(100)));
 sub(brandCommand, 'reset', 'Go back to the default look');
 
-module.exports = [prefix, staffrole, settings, automod, thresholds, ticketpanel, userservers, embed, brandCommand, network]
+const guide = base('guide', 'Owner guides (owner or developer)');
+const guideOption = (o) => o.setName('guide').setDescription('Which guide').setRequired(true).setAutocomplete(true);
+const fileOption = (o) => o.setName('file').setDescription('A .txt or .md file (or leave empty to type it)');
+sub(guide, 'panel', 'Post the guides panel', (s) => s.addChannelOption(channelOption));
+sub(guide, 'add', 'Add a guide', (s) => s
+  .addStringOption((o) => o.setName('name').setDescription('Guide name').setRequired(true).setMaxLength(60))
+  .addStringOption((o) => o.setName('emoji').setDescription('One emoji (default: planet)').setMaxLength(60)));
+sub(guide, 'content', 'Write what a guide says', (s) => s.addStringOption(guideOption)
+  .addStringOption((o) => o.setName('version').setDescription('Default: free')
+    .addChoices({ name: 'Free', value: 'free' }, { name: 'Premium', value: 'premium' }))
+  .addAttachmentOption(fileOption));
+sub(guide, 'remove', 'Delete a guide', (s) => s.addStringOption(guideOption));
+sub(guide, 'intro', 'Change the text on the panel', (s) => s.addAttachmentOption(fileOption));
+sub(guide, 'premiumrole', 'Role that can read premium guides', (s) => s.addRoleOption(
+  (o) => o.setName('role').setDescription('Role').setRequired(true)));
+
+module.exports = [prefix, staffrole, settings, automod, thresholds, ticketpanel, userservers, embed, brandCommand, guide, network]
   .map((command) => command.toJSON());

@@ -1,7 +1,14 @@
 'use strict';
 
-// Coin emojis are looked up by name, from the bot's own emojis first, then the server's.
-const NAMES = { LTC: 'Litecoin', SOL: 'Sol', USDT: 'Tether', BNB: 'BnB', USDC: 'UsdC' };
+// Coin emojis are matched by name (the bot's own first, then the server's). Missing ones are
+// downloaded from CoinGecko, which already provides our prices, and uploaded to the application.
+const COINS = {
+  LTC: ['Litecoin', 'litecoin'], SOL: ['Sol', 'solana'], USDT: ['Tether', 'tether'], BNB: ['BnB', 'binancecoin'],
+  USDC: ['UsdC', 'usd-coin'], ETH: ['Ethereum', 'ethereum'], BTC: ['Bitcoin', 'bitcoin'], ZEC: ['Zcash', 'zcash'],
+  SUI: ['Sui', 'sui'], HYPE: ['Hyperliquid', 'hyperliquid'], XRP: ['XRP', 'ripple'], TRX: ['Tron', 'tron'],
+  POL: ['Polygon', 'polygon-ecosystem-token'], AVAX: ['Avalanche', 'avalanche-2'],
+};
+const MAX_BYTES = 256_000; // Discord's emoji limit
 const found = new Map();
 
 function register(emojis) {
@@ -11,22 +18,54 @@ function register(emojis) {
   }
 }
 
-async function load(client, guildId) {
+const missing = () => Object.values(COINS).filter(([name]) => !found.has(name.toLowerCase()));
+
+async function download(url, fetchImpl) {
+  const response = await fetchImpl(url, { signal: AbortSignal.timeout(8000) });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return Buffer.from(await response.arrayBuffer());
+}
+
+/** Uploads icons for coins that have no emoji yet. Safe to call again after a failure. */
+async function upload(client, fetchImpl = fetch) {
+  const wanted = missing();
+  if (!wanted.length) return;
+  const ids = wanted.map(([, id]) => id).join(',');
+  const response = await fetchImpl(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${ids}`, {
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error(`CoinGecko HTTP ${response.status}`);
+  const images = new Map((await response.json()).map((coin) => [coin.id, coin.image]));
+  for (const [name, id] of wanted) {
+    const url = images.get(id);
+    if (!url?.startsWith('https://')) continue;
+    try {
+      let image = await download(url, fetchImpl);
+      if (image.length > MAX_BYTES) image = await download(url.replace('/large/', '/small/'), fetchImpl);
+      register([await client.application.emojis.create({ attachment: image, name })]);
+    } catch (error) {
+      console.warn(`Emoji ${name} failed: ${error.message}`);
+    }
+  }
+}
+
+async function load(client, guildId, fetchImpl) {
   const app = await client.application.emojis.fetch().catch(() => null);
   register(app?.values() ?? []);
   const guild = await client.guilds.fetch(guildId).catch(() => null);
   const own = await guild?.emojis.fetch().catch(() => null);
   register(own?.values() ?? []);
-  const missing = Object.values(NAMES).filter((name) => !found.has(name.toLowerCase()));
-  console.log(missing.length ? `Coin emojis missing: ${missing.join(', ')}` : 'All coin emojis found.');
+  await upload(client, fetchImpl).catch((error) => console.warn(`Emoji download failed: ${error.message}`));
+  const left = missing().map(([name]) => name);
+  console.log(left.length ? `Coin emojis missing: ${left.join(', ')}` : 'All coin emojis found.');
 }
 
 /** For select menu options: { id, name } or null. */
-const coin = (asset) => (NAMES[asset] ? found.get(NAMES[asset].toLowerCase()) ?? null : null);
+const coin = (asset) => (COINS[asset] ? found.get(COINS[asset][0].toLowerCase()) ?? null : null);
 /** For text: "<:Name:id> " or "". */
 const tag = (asset) => {
   const e = coin(asset);
   return e ? `<${e.animated ? 'a' : ''}:${e.name}:${e.id}> ` : '';
 };
 
-module.exports = { load, register, coin, tag };
+module.exports = { load, upload, register, missing, coin, tag };

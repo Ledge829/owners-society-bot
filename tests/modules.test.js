@@ -106,7 +106,7 @@ function world() {
   return { db, services, say, click, sent, dms, roleAdds, rendered, invites, client };
 }
 
-test('command definitions build', () => assert.equal(commands.length, 10));
+test('command definitions build', () => assert.equal(commands.length, 11));
 
 test('automod deletes whole words only and respects bypasses', async () => {
   const w = world();
@@ -412,4 +412,64 @@ test('embed builder: forms prefill, preview updates and send works', async () =>
   await step(submit('option', { label: 'One', reply: 'first' }));
   assert.match(await step({ customId: 'eb:send', isButton: () => true }), /Sent to/);
   assert.match(text(w.sent.at(-1)), /Rules/);
+});
+
+test('guides: starters are empty, owner fills them, premium is gated', async () => {
+  const w = world();
+  const run = createInteractionHandler(w.services);
+  const guild = { id: 'g', ownerId: 'boss', channels: { fetch: async () => ({ send: async (p) => w.sent.push(p) }) } };
+  const step = async (user, extra) => {
+    const x = interaction({
+      guildId: 'g', guild, channelId: 'c1', user: { id: user }, member: { roles: { cache: new Set(extra.roles) } }, ...extra,
+    });
+    await run(x.i);
+    return text(x.out);
+  };
+  const command = (sub, strings = {}) => ({
+    commandName: 'guide', isChatInputCommand: () => true,
+    options: { getSubcommand: () => sub, getString: (k) => strings[k] ?? null, getChannel: () => null, getAttachment: () => null, getRole: () => ({ id: 'vip' }) },
+  });
+  const button = (customId, extra = {}) => ({ customId, isButton: () => true, ...extra });
+  const submit = (customId, value) => ({ customId, isModalSubmit: () => true, fields: { getTextInputValue: () => value } });
+
+  assert.match(await step('u', command('panel')), /Only the owner/);
+  assert.match(await step('boss', command('panel')), /Panel posted/);
+  assert.match(text(w.sent.at(-1)), /Browse Guides/);
+  const names = w.services.guides.list('g').map((g) => g.name);
+  assert.deepEqual(names, ['Growing Network?', 'Building Repute']);
+  assert.match(await step('u', button('g:open')), /Growing Network\?/);
+  const pick = { customId: 'g:pick', values: ['1'], isStringSelectMenu: () => true };
+  assert.match(await step('u', pick), /not been written/);
+
+  await step('boss', submit('gm:1:free', 'free words'));
+  await step('boss', submit('gm:1:premium', 'secret words'));
+  assert.doesNotMatch(await step('u', pick), /secret words/);
+  assert.match(await step('u', button('g:read:1:premium:0')), /needs premium/);
+  await step('boss', command('premiumrole'));
+  assert.match(await step('u', button('g:read:1:premium:0', { roles: ['vip'] })), /secret words/);
+  assert.match(await step('u', submit('gm:1:free', 'hacked')), /Only the owner/);
+
+  await step('boss', submit('gm:1:free', `${'word '.repeat(900)}`));
+  assert.match(await step('u', pick), /Next \(1\/2\)/);
+  await step('boss', command('add', { name: 'Third' }));
+  await step('boss', command('remove', { guide: '1' }));
+  assert.deepEqual(w.services.guides.list('g').map((g) => g.name), ['Building Repute', 'Third']);
+});
+
+test('coin emojis are uploaded when missing, and memecoins are not offered', async () => {
+  const emojis = require('../src/utils/emojis');
+  const { NETWORKS, MENU, isMemecoin } = require('../src/modules/wallet/chains');
+  const made = [];
+  const client = { application: { emojis: { create: async ({ name }) => { made.push(name); return { id: `9${made.length}`, name }; } } } };
+  const fetchImpl = async (url) => ({
+    ok: true,
+    json: async () => new URL(url).searchParams.get('ids').split(',').map((id) => ({ id, image: `https://img/large/${id}.png` })),
+    arrayBuffer: async () => new ArrayBuffer(8),
+  });
+  await emojis.upload(client, fetchImpl);
+  assert.ok(made.includes('Ethereum') && made.includes('Litecoin'));
+  assert.deepEqual(emojis.missing(), []);
+  for (const key of MENU.filter((k) => k !== 'custom' && NETWORKS[k])) assert.ok(emojis.coin(NETWORKS[key].coin), key);
+  assert.ok(!NETWORKS.dogecoin && !MENU.includes('dogecoin'));
+  assert.ok(isMemecoin('my PEPE bag') && isMemecoin('Dogecoin') && !isMemecoin('cold wallet'));
 });
