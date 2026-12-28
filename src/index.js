@@ -7,7 +7,6 @@ const { openDatabase } = require('./database');
 const { createServices } = require('./services/container');
 const commandDefinitions = require('./commands/definitions');
 const globalCommands = require('./commands/global');
-const brand = require('./utils/brand');
 const emojis = require('./utils/emojis');
 const { renderQuote } = require('./modules/quote/render');
 const { createInteractionHandler } = require('./events/interactionCreate');
@@ -54,8 +53,6 @@ client.once(Events.ClientReady, (ready) => {
     console.log(`Registered ${globalCommands.length} global commands.`);
   })();
   safely(async () => {
-    const guild = await ready.guilds.fetch(config.guildId);
-    if (guild.vanityURLCode) brand.setDefaultLink(`https://discord.gg/${guild.vanityURLCode}`);
     await emojis.load(ready, config.guildId);
   })();
   // Retry icons that could not be downloaded at startup. Not every(): that would run now, alongside load().

@@ -377,6 +377,7 @@ test('brand settings persist and coin emojis resolve by name', () => {
   assert.equal(require('../src/utils/brand').color(), 0xff0000);
   assert.equal(require('../src/utils/brand').thumbnail('a').url, 'attachment://thumb.png');
   w.services.brandStore.reset('g');
+  assert.match(text(require('../src/utils/ui').panel('t', 'b')), /\*\*https:\/\/discord\.gg\/ownerssociety\*\*/);
   const emojis = require('../src/utils/emojis');
   emojis.register([{ id: '1', name: 'bnb' }]);
   assert.equal(emojis.tag('BNB'), '<:bnb:1> ');

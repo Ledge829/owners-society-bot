@@ -10,24 +10,23 @@ const DEFAULT_COLOR = 0x3f3f46;
 const LOGO = '<:Ocm:1563423570174935081>';
 
 let read = () => null;
-let defaultLink = null;
+const DEFAULT_LINK = 'https://discord.gg/ownerssociety';
 let line = null;
 
 /** read() returns { color, link, thumbnail, thumbnail_ext } or undefined. */
 const configure = (reader) => { read = reader; };
-const setDefaultLink = (link) => { defaultLink = link; };
 const settings = () => read() ?? {};
 const color = () => settings().color ?? DEFAULT_COLOR;
 
 /** Appends the line and footer. Returns the files the message must carry. */
 function decorate(container, accent = color()) {
-  const link = settings().link ?? defaultLink;
+  const link = settings().link ?? DEFAULT_LINK;
   if (line?.color !== accent) line = { color: accent, data: solidPng(accent) };
   container.setAccentColor(accent)
     .addMediaGalleryComponents(new MediaGalleryBuilder().addItems(
       new MediaGalleryItemBuilder().setURL('attachment://line.png'),
     ))
-    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`${LOGO} ${link ?? '**Owners Society**'}`));
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`${LOGO} **${link}**`));
   return [new AttachmentBuilder(line.data, { name: 'line.png' })];
 }
 
@@ -39,4 +38,4 @@ function thumbnail(fallback) {
   return { url: `attachment://${name}`, files: [new AttachmentBuilder(Buffer.from(data), { name })] };
 }
 
-module.exports = { configure, setDefaultLink, settings, color, decorate, thumbnail, DEFAULT_COLOR };
+module.exports = { configure, settings, color, decorate, thumbnail, DEFAULT_COLOR };
