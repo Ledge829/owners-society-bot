@@ -26,7 +26,7 @@ function decorate(container, accent = color()) {
     .addMediaGalleryComponents(new MediaGalleryBuilder().addItems(
       new MediaGalleryItemBuilder().setURL('attachment://line.png'),
     ))
-    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`${LOGO} **${link}**`));
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`${LOGO} **<${link}>**`));
   return [new AttachmentBuilder(line.data, { name: 'line.png' })];
 }
 

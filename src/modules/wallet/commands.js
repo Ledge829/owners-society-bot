@@ -100,17 +100,18 @@ function createWalletCommands({ wallets, value, history }) {
    * One wallet in detail: balance, totals and the last five transfers.
    * A wallet without an id was typed into /bal and is not saved.
    */
-  async function detailView(userId, wallet) {
+  async function detailView(userId, wallet, hidden = false) {
     const [[priced], past] = await Promise.all([value([wallet]), history(wallet)]);
     const { asset, network } = wallet;
-    const money = (n) => (priced.price === null ? `${coins(n)} ${asset}` : `${usd(n * priced.price)} (${coins(n)} ${asset})`);
+    const money = (n) => (hidden ? '••••••' : priced.price === null ? `${coins(n)} ${asset}` : `${usd(n * priced.price)} (${coins(n)} ${asset})`);
     const live = isLive(wallet);
 
     const facts = [`**Network:** ${NETWORKS[network].name}`];
     facts.push(`**Confirmed Balance:** ${!live ? 'Address only' : priced.amount === null ? 'Unavailable right now' : money(priced.amount)}`);
     if (past?.pending) facts.push(`**Pending:** ${past.pending > 0 ? '+' : '-'}${money(Math.abs(past.pending))}`);
     if (past?.received !== undefined) {
-      facts.push(`**Total Amount Received:** ${money(past.received)}`, `**Total Amount Sent:** ${money(past.sent)}`);
+      const range = past.partial === null ? '' : ` (last ${past.partial} transactions)`;
+      facts.push(`**Total Amount Received${range}:** ${money(past.received)}`, `**Total Amount Sent${range}:** ${money(past.sent)}`);
     } else if (past?.list.length) {
       // Only the newest transfers are known here, so these are not lifetime totals.
       const total = (sign) => past.list.reduce((n, t) => (Math.sign(t.amount) === sign ? n + Math.abs(t.amount) : n), 0);
@@ -127,7 +128,8 @@ function createWalletCommands({ wallets, value, history }) {
     }
 
     const saved = wallet.id !== undefined;
-    const buttons = [];
+    const flag = hidden ? 1 : 0;
+    const buttons = saved ? [views.button(`w:home:${userId}:${flag}`, 'Back')] : [];
     const copyId = saved ? `w:copy:${userId}:${wallet.id}` : `w:addr:${wallet.address}`;
     // Discord limits button ids to 100 characters; very long addresses are copied from the text.
     if (copyId.length <= 100) buttons.push(views.button(copyId, 'Copy Address', ButtonStyle.Primary));
@@ -140,7 +142,7 @@ function createWalletCommands({ wallets, value, history }) {
     ], {
       emoji: emojis.tag(asset).trim() || EMOJI.logo,
       rows: [
-        ...(saved ? [menu(`w:show:${userId}`, 'Switch wallet',
+        ...(saved ? [menu(`w:show:${userId}:${flag}`, 'Switch wallet',
           walletOptions(wallets.list(userId)).map((o) => ({ ...o, default: o.value === String(wallet.id) })))] : []),
         ...(buttons.length ? [views.row(...buttons)] : []),
       ],
@@ -216,13 +218,16 @@ function createWalletCommands({ wallets, value, history }) {
         await i.deferUpdate();
         return i.editReply(edit(await balancesView(a, b === '1')));
       }
+      if (action === 'home') {
+        await i.deferUpdate();
+        return i.editReply(edit(await balancesView(a, b === '1')));
+      }
       if (action === 'pick' || action === 'show') {
         const wallet = wallets.find(a, i.values[0]);
         if (!wallet) return i.reply(notice('That wallet was removed.'));
-        // "pick" opens a private card from /mybal; "show" switches wallet on that card.
-        if (action === 'show') await i.deferUpdate();
-        else await i.deferReply({ flags: MessageFlags.Ephemeral });
-        return i.editReply(edit(await detailView(a, wallet)));
+        // The details replace the card that was clicked.
+        await i.deferUpdate();
+        return i.editReply(edit(await detailView(a, wallet, b === '1')));
       }
       if (action === 'copy') {
         const wallet = wallets.find(a, b);

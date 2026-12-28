@@ -6,6 +6,7 @@ const { createHttp, scale } = require('./http');
 
 const SHOWN = 5;
 const TTL_MS = 60_000;
+const MAX_PAGES = 40; // Bitcoin and Litecoin: up to about 1000 transactions
 
 /** Etherscan-compatible endpoints that need no key. Chains not listed only get an explorer link. */
 const EVM_APIS = {
@@ -51,23 +52,52 @@ function createHistory({ fetchImpl = fetch } = {}) {
   const { json, rpc } = createHttp(fetchImpl);
   const cache = new Map();
 
+  /** Every transaction of a Bitcoin or Litecoin address, newest first, page by page. */
+  async function allTransactions(host, address, confirmedCount) {
+    const base = `https://${host}/api/address/${address}/txs`;
+    const txs = await json(base);
+    const seen = new Set(txs.map((tx) => tx.txid));
+    const confirmed = () => txs.filter((tx) => tx.status?.confirmed);
+    for (let page = 1; page < MAX_PAGES && confirmed().length < confirmedCount; page += 1) {
+      const last = confirmed().at(-1);
+      if (!last) break;
+      let next;
+      try {
+        next = await json(`${base}/chain/${last.txid}`);
+      } catch (error) {
+        console.warn(`History page failed: ${error.message}`);
+        break;
+      }
+      const fresh = next.filter((tx) => !seen.has(tx.txid));
+      if (!fresh.length) break;
+      for (const tx of fresh) seen.add(tx.txid);
+      txs.push(...fresh);
+    }
+    return txs;
+  }
+
   async function utxo(host, w) {
-    const mine = w.address.toLowerCase().startsWith('bc1') || w.address.toLowerCase().startsWith('ltc1')
-      ? w.address.toLowerCase() : w.address;
-    const [stats, txs] = await Promise.all([
-      json(`https://${host}/api/address/${w.address}`), json(`https://${host}/api/address/${w.address}/txs`),
-    ]);
+    const lower = w.address.toLowerCase();
+    const mine = lower.startsWith('bc1') || lower.startsWith('ltc1') ? lower : w.address;
+    const stats = await json(`https://${host}/api/address/${w.address}`);
+    const txs = await allTransactions(host, w.address, stats.chain_stats.tx_count);
     const sum = (list) => list.reduce((n, o) => (o?.scriptpubkey_address === mine ? n + o.value : n), 0);
+    // Net per transaction: change coming back to the same address is not money received.
+    const nets = txs.map((tx) => ({
+      hash: tx.txid,
+      time: tx.status?.block_time ?? null,
+      confirmed: Boolean(tx.status?.confirmed),
+      units: sum(tx.vout) - sum(tx.vin.map((v) => v.prevout)),
+    }));
+    const done = nets.filter((t) => t.confirmed);
+    const total = (sign) => done.reduce((n, t) => (Math.sign(t.units) === sign ? n + Math.abs(t.units) : n), 0) / 1e8;
     return {
-      // These two come from the address totals, so they cover the whole history.
-      received: stats.chain_stats.funded_txo_sum / 1e8,
-      sent: stats.chain_stats.spent_txo_sum / 1e8,
+      received: total(1),
+      sent: total(-1),
+      // null when every transaction was read; otherwise how many the totals cover.
+      partial: done.length >= stats.chain_stats.tx_count ? null : done.length,
       pending: ((stats.mempool_stats?.funded_txo_sum ?? 0) - (stats.mempool_stats?.spent_txo_sum ?? 0)) / 1e8,
-      list: txs.map((tx) => ({
-        hash: tx.txid,
-        time: tx.status?.block_time ?? null,
-        amount: (sum(tx.vout) - sum(tx.vin.map((v) => v.prevout))) / 1e8,
-      })),
+      list: nets.map((t) => ({ hash: t.hash, time: t.time, amount: t.units / 1e8 })),
     };
   }
 
