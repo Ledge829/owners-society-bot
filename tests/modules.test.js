@@ -106,7 +106,7 @@ function world() {
   return { db, services, say, click, sent, dms, roleAdds, rendered, invites, client };
 }
 
-test('command definitions build', () => assert.equal(commands.length, 11));
+test('command definitions build', () => assert.equal(commands.length, 12));
 
 test('automod deletes whole words only and respects bypasses', async () => {
   const w = world();
@@ -414,46 +414,79 @@ test('embed builder: forms prefill, preview updates and send works', async () =>
   assert.match(text(w.sent.at(-1)), /Rules/);
 });
 
-test('guides: starters are empty, owner fills them, premium is gated', async () => {
+test('guides: separate free and premium panels, paid ticket, grant and revoke', async () => {
   const w = world();
   const run = createInteractionHandler(w.services);
-  const guild = { id: 'g', ownerId: 'boss', channels: { fetch: async () => ({ send: async (p) => w.sent.push(p) }) } };
+  const roles = new Set();
+  const created = [];
+  const perms = [];
+  let deleted = false;
+  const room = {
+    id: 'vipchan', send: async (p) => w.sent.push(p), delete: async () => { deleted = true; },
+    permissionOverwrites: { edit: async (id, allow) => perms.push([id, allow.ViewChannel]) },
+  };
+  const guild = {
+    id: 'g', ownerId: 'boss',
+    channels: { fetch: async () => room, create: async (options) => { created.push(options); return { ...room, id: 't1' }; } },
+    members: { fetch: async () => ({ roles: { add: async (r) => roles.add(r), remove: async (r) => roles.delete(r) } }) },
+  };
   const step = async (user, extra) => {
     const x = interaction({
-      guildId: 'g', guild, channelId: 'c1', user: { id: user }, member: { roles: { cache: new Set(extra.roles) } }, ...extra,
+      guildId: 'g', guild, channel: room, channelId: extra.channelId ?? 'c1', client: { user: { id: 'bot' } },
+      user: { id: user, username: user }, member: { roles: { cache: new Set() } }, ...extra,
     });
     await run(x.i);
     return text(x.out);
   };
-  const command = (sub, strings = {}) => ({
-    commandName: 'guide', isChatInputCommand: () => true,
-    options: { getSubcommand: () => sub, getString: (k) => strings[k] ?? null, getChannel: () => null, getAttachment: () => null, getRole: () => ({ id: 'vip' }) },
+  const command = (commandName, sub, strings = {}) => ({
+    commandName, isChatInputCommand: () => true,
+    options: {
+      getSubcommand: () => sub, getString: (k) => strings[k] ?? null, getAttachment: () => null,
+      getChannel: () => (sub === 'setup' ? { id: 'vipchan' } : null), getRole: () => ({ id: 'vip' }), getUser: () => ({ id: 'u' }),
+    },
   });
   const button = (customId, extra = {}) => ({ customId, isButton: () => true, ...extra });
   const submit = (customId, value) => ({ customId, isModalSubmit: () => true, fields: { getTextInputValue: () => value } });
+  const pick = (value) => ({ customId: 'g:pick', values: [value], isStringSelectMenu: () => true });
 
-  assert.match(await step('u', command('panel')), /Only the owner/);
-  assert.match(await step('boss', command('panel')), /Panel posted/);
-  assert.match(text(w.sent.at(-1)), /Browse Guides/);
-  const names = w.services.guides.list('g').map((g) => g.name);
-  assert.deepEqual(names, ['Growing Network?', 'Building Repute']);
-  assert.match(await step('u', button('g:open')), /Growing Network\?/);
-  const pick = { customId: 'g:pick', values: ['1'], isStringSelectMenu: () => true };
-  assert.match(await step('u', pick), /not been written/);
+  assert.match(await step('u', command('guide', 'panel')), /Only the owner/);
+  await step('boss', command('guide', 'panel'));
+  assert.match(text(w.sent.at(-1)), /Get Premium/);
+  assert.match(text(w.sent.at(-1)), /Building Your Own Ocm/);
+  assert.deepEqual(w.services.guides.list('g', 'free').map((g) => g.name), ['Growing Network?', 'Building Repute']);
+  const [secret] = w.services.guides.list('g', 'premium');
 
-  await step('boss', submit('gm:1:free', 'free words'));
-  await step('boss', submit('gm:1:premium', 'secret words'));
-  assert.doesNotMatch(await step('u', pick), /secret words/);
-  assert.match(await step('u', button('g:read:1:premium:0')), /needs premium/);
-  await step('boss', command('premiumrole'));
-  assert.match(await step('u', button('g:read:1:premium:0', { roles: ['vip'] })), /secret words/);
-  assert.match(await step('u', submit('gm:1:free', 'hacked')), /Only the owner/);
+  await step('boss', submit('gm:guide:1', 'free words'));
+  await step('boss', submit(`gm:guide:${secret.id}`, 'secret words'));
+  assert.match(await step('u', pick('1')), /free words/);
+  assert.doesNotMatch(await step('u', button('g:open:premium')), /Building Your Own/);
+  assert.match(await step('u', pick(String(secret.id))), /needs premium/);
+  assert.match(await step('u', button(`g:read:${secret.id}:0`)), /needs premium/);
+  assert.match(await step('u', submit('gm:guide:1', 'hacked')), /Only the owner/);
 
-  await step('boss', submit('gm:1:free', `${'word '.repeat(900)}`));
-  assert.match(await step('u', pick), /Next \(1\/2\)/);
-  await step('boss', command('add', { name: 'Third' }));
-  await step('boss', command('remove', { guide: '1' }));
-  assert.deepEqual(w.services.guides.list('g').map((g) => g.name), ['Building Repute', 'Third']);
+  assert.match(await step('u', button('g:buy')), /Ticket created/);
+  assert.ok(created[0].permissionOverwrites.some((o) => o.id === 'boss'));
+  assert.match(await step('u', button('g:buy')), /already have a ticket/);
+  assert.match(await step('u', command('premium', 'grant')), /Only the owner/);
+  assert.match(await step('boss', command('premium', 'grant')), /setup/);
+  await step('boss', command('premium', 'setup'));
+  assert.deepEqual(perms, [['bot', true], ['vip', true], ['g', false]]);
+  await step('boss', command('premium', 'grant'));
+  assert.ok(roles.has('vip'));
+  assert.match(await step('u', pick(String(secret.id))), /secret words/);
+  assert.match(await step('u', button('g:buy')), /already have premium/);
+  await step('boss', command('guide', 'panel', { version: 'premium' }));
+  assert.match(text(w.sent.at(-1)), /Browse Premium Guides/);
+  await step('boss', command('premium', 'revoke'));
+  assert.ok(!roles.has('vip'));
+  assert.match(await step('u', pick(String(secret.id))), /needs premium/);
+
+  assert.match(await step('x', button('g:close', { channelId: 't1' })), /Only the buyer/);
+  await step('u', button('g:confirmclose', { channelId: 't1' }));
+  assert.ok(deleted);
+
+  await step('boss', submit('gm:guide:1', 'word '.repeat(900)));
+  assert.match(await step('u', pick('1')), /Next \(1\/2\)/);
 });
 
 test('coin emojis are uploaded when missing, and memecoins are not offered', async () => {

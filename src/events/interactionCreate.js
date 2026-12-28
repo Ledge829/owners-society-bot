@@ -8,7 +8,7 @@ const { parseColor, isUrl } = require('../modules/sender/format');
 const { extractCodes, lookupInvite } = require('../modules/network/invites');
 
 function createInteractionHandler(services) {
-  const { config, guildConfig, permissions, automod, network, tickets, snipeCommands, walletCommands, afk, sender, brandStore, guides } = services;
+  const { config, guildConfig, permissions, automod, network, tickets, snipeCommands, walletCommands, afk, sender, brandStore, guides, premium } = services;
 
   const reply = (i, title, body) => i.reply(panel(title, body.slice(0, 3800), { ephemeral: true }));
   const deny = (i, body) => i.reply(panel('Not allowed', body, { emoji: EMOJI.warning, ephemeral: true }));
@@ -118,6 +118,7 @@ function createInteractionHandler(services) {
 
     embed: (i) => sender.command(i),
     guide: (i) => guides.command(i),
+    premium: (i) => premium.command(i),
 
     async brand(i) {
       if (!permissions.isAdmin(i.guild, i.user.id)) return deny(i, 'Only the owner or developer can change the look.');
@@ -238,7 +239,7 @@ function createInteractionHandler(services) {
       if (scope === 'net') return tickets.component(i, parts);
       if (scope === 'e') return sender.press(i, parts);
       if (scope === 'eb') return sender.builderAction(i, parts);
-      if (scope === 'g') return guides.component(i, parts);
+      if (scope === 'g') return ['buy', 'close', 'confirmclose'].includes(parts[0]) ? premium.component(i, parts) : guides.component(i, parts);
     }
     if (i.isModalSubmit?.() && i.customId.startsWith('gm:')) return guides.submit(i, i.customId.split(':').slice(1));
     if (i.isModalSubmit?.() && i.customId.startsWith('eb:')) return sender.builderAction(i, i.customId.split(':').slice(1));

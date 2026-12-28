@@ -88,9 +88,16 @@ const MIGRATIONS = [
      created_by TEXT NOT NULL, created_at INTEGER NOT NULL);`,
 
   `CREATE TABLE guides (
-     id INTEGER PRIMARY KEY, guild_id TEXT NOT NULL, name TEXT NOT NULL, emoji TEXT NOT NULL,
-     free TEXT, premium TEXT, UNIQUE (guild_id, name));
-   CREATE TABLE guide_settings (guild_id TEXT PRIMARY KEY, intro TEXT, premium_role_id TEXT);`,
+     id INTEGER PRIMARY KEY, guild_id TEXT NOT NULL, tier TEXT NOT NULL, name TEXT NOT NULL, emoji TEXT NOT NULL,
+     content TEXT, UNIQUE (guild_id, name));
+   CREATE TABLE guide_settings (
+     guild_id TEXT PRIMARY KEY, free_intro TEXT, premium_intro TEXT, premium_role_id TEXT, premium_channel_id TEXT);
+   CREATE TABLE premium_members (
+     guild_id TEXT NOT NULL, user_id TEXT NOT NULL, granted_by TEXT NOT NULL, granted_at INTEGER NOT NULL,
+     PRIMARY KEY (guild_id, user_id));
+   CREATE TABLE premium_tickets (
+     guild_id TEXT NOT NULL, user_id TEXT NOT NULL, channel_id TEXT, opened_at INTEGER NOT NULL,
+     PRIMARY KEY (guild_id, user_id));`,
 ];
 
 function transaction(db, work) {

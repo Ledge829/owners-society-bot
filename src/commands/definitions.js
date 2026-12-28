@@ -80,18 +80,25 @@ sub(brandCommand, 'reset', 'Go back to the default look');
 const guide = base('guide', 'Owner guides (owner or developer)');
 const guideOption = (o) => o.setName('guide').setDescription('Which guide').setRequired(true).setAutocomplete(true);
 const fileOption = (o) => o.setName('file').setDescription('A .txt or .md file (or leave empty to type it)');
-sub(guide, 'panel', 'Post the guides panel', (s) => s.addChannelOption(channelOption));
+const versionOption = (o) => o.setName('version').setDescription('Default: free')
+  .addChoices({ name: 'Free', value: 'free' }, { name: 'Premium', value: 'premium' });
+sub(guide, 'panel', 'Post a guides panel', (s) => s.addStringOption(versionOption).addChannelOption(channelOption));
 sub(guide, 'add', 'Add a guide', (s) => s
   .addStringOption((o) => o.setName('name').setDescription('Guide name').setRequired(true).setMaxLength(60))
+  .addStringOption(versionOption)
   .addStringOption((o) => o.setName('emoji').setDescription('One emoji (default: planet)').setMaxLength(60)));
-sub(guide, 'content', 'Write what a guide says', (s) => s.addStringOption(guideOption)
-  .addStringOption((o) => o.setName('version').setDescription('Default: free')
-    .addChoices({ name: 'Free', value: 'free' }, { name: 'Premium', value: 'premium' }))
-  .addAttachmentOption(fileOption));
+sub(guide, 'content', 'Write what a guide says', (s) => s.addStringOption(guideOption).addAttachmentOption(fileOption));
 sub(guide, 'remove', 'Delete a guide', (s) => s.addStringOption(guideOption));
-sub(guide, 'intro', 'Change the text on the panel', (s) => s.addAttachmentOption(fileOption));
-sub(guide, 'premiumrole', 'Role that can read premium guides', (s) => s.addRoleOption(
-  (o) => o.setName('role').setDescription('Role').setRequired(true)));
+sub(guide, 'intro', 'Change the text on a panel', (s) => s.addStringOption(versionOption).addAttachmentOption(fileOption));
 
-module.exports = [prefix, staffrole, settings, automod, thresholds, ticketpanel, userservers, embed, brandCommand, guide, network]
+const premium = base('premium', 'Premium guide access (owner or developer)');
+const userOption = (o) => o.setName('user').setDescription('Member').setRequired(true);
+sub(premium, 'setup', 'Choose the private premium channel and role', (s) => s
+  .addChannelOption((o) => o.setName('channel').setDescription('Premium guides channel').setRequired(true)
+    .addChannelTypes(ChannelType.GuildText))
+  .addRoleOption((o) => o.setName('role').setDescription('Premium role').setRequired(true)));
+sub(premium, 'grant', 'Give a member premium access', (s) => s.addUserOption(userOption));
+sub(premium, 'revoke', 'Remove premium access', (s) => s.addUserOption(userOption));
+
+module.exports = [prefix, staffrole, settings, automod, thresholds, ticketpanel, userservers, embed, brandCommand, guide, premium, network]
   .map((command) => command.toJSON());
