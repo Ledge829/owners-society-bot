@@ -8,6 +8,27 @@ const COINS = {
   SUI: ['Sui', 'sui'], HYPE: ['Hyperliquid', 'hyperliquid'], XRP: ['XRP', 'ripple'], TRX: ['Tron', 'tron'],
   POL: ['Polygon', 'polygon-ecosystem-token'], AVAX: ['Avalanche', 'avalanche-2'],
 };
+// The bot's own marks. External emojis show as ":Name:" where members cannot use them,
+// so the bot keeps a copy on its application.
+const MARKS = { Ocm: '1563423570174935081', Paragon: '1558490879696830514', Forward: '1559211824434388992' };
+const own = new Map();
+
+async function copyMarks(client, existing, fetchImpl = fetch) {
+  for (const [name, id] of Object.entries(MARKS)) {
+    try {
+      let emoji = existing.find((e) => e.name === name);
+      emoji ??= await client.application.emojis.create({
+        attachment: await download(`https://cdn.discordapp.com/emojis/${id}.png?size=128`, fetchImpl), name,
+      });
+      own.set(name, `<:${name}:${emoji.id}>`);
+    } catch (error) {
+      console.warn(`Emoji ${name} failed: ${error.message}`);
+    }
+  }
+}
+
+const mark = (name) => own.get(name) ?? `<:${name}:${MARKS[name]}>`;
+
 const MAX_BYTES = 256_000; // Discord's emoji limit
 const found = new Map();
 
@@ -52,6 +73,7 @@ async function upload(client, fetchImpl = fetch) {
 async function load(client, guildId, fetchImpl) {
   const app = await client.application.emojis.fetch().catch(() => null);
   register(app?.values() ?? []);
+  if (app) await copyMarks(client, [...app.values()], fetchImpl);
   const guild = await client.guilds.fetch(guildId).catch(() => null);
   const own = await guild?.emojis.fetch().catch(() => null);
   register(own?.values() ?? []);
@@ -68,4 +90,4 @@ const tag = (asset) => {
   return e ? `<${e.animated ? 'a' : ''}:${e.name}:${e.id}> ` : '';
 };
 
-module.exports = { load, upload, register, missing, coin, tag };
+module.exports = { mark, copyMarks, load, upload, register, missing, coin, tag };

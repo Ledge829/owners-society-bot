@@ -6,7 +6,8 @@ const { createHttp, scale } = require('./http');
 
 const SHOWN = 5;
 const TTL_MS = 60_000;
-const MAX_PAGES = 40; // Bitcoin and Litecoin: up to about 1000 transactions
+const MAX_PAGES = 400; // Bitcoin and Litecoin: up to 10,000 transactions
+const WAIT_MS = 4000; // how long a click waits for totals before showing the card without them
 
 /** Etherscan-compatible endpoints that need no key. Chains not listed only get an explorer link. */
 const EVM_APIS = {
@@ -48,56 +49,95 @@ function tronHex(address) {
   return n.toString(16).padStart(50, '0').slice(0, 42);
 }
 
-function createHistory({ fetchImpl = fetch } = {}) {
+function createHistory({ fetchImpl = fetch, waitMs = WAIT_MS, pauseMs = 1000 } = {}) {
   const { json, rpc } = createHttp(fetchImpl);
   const cache = new Map();
 
-  /** Every transaction of a Bitcoin or Litecoin address, newest first, page by page. */
-  async function allTransactions(host, address, confirmedCount) {
-    const base = `https://${host}/api/address/${address}/txs`;
-    const txs = await json(base);
-    const seen = new Set(txs.map((tx) => tx.txid));
-    const confirmed = () => txs.filter((tx) => tx.status?.confirmed);
-    for (let page = 1; page < MAX_PAGES && confirmed().length < confirmedCount; page += 1) {
-      const last = confirmed().at(-1);
-      if (!last) break;
-      let next;
+  const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+  const ledgers = new Map(); // confirmed transactions per address, kept while the bot runs
+
+  /** These APIs are slow and drop requests, so try a few times before giving up. */
+  async function patient(url) {
+    for (let attempt = 1; ; attempt += 1) {
       try {
-        next = await json(`${base}/chain/${last.txid}`);
+        return await json(url, undefined, 15_000);
       } catch (error) {
-        console.warn(`History page failed: ${error.message}`);
-        break;
+        if (attempt >= 4) throw error;
+        await sleep(pauseMs * attempt);
       }
-      const fresh = next.filter((tx) => !seen.has(tx.txid));
-      if (!fresh.length) break;
-      for (const tx of fresh) seen.add(tx.txid);
-      txs.push(...fresh);
     }
-    return txs;
+  }
+
+  /**
+   * Reads confirmed transactions until the ledger holds all of them. It keeps what it has read,
+   * so a failed run carries on from the same place next time.
+   */
+  async function fill(ledger, base, mine, count) {
+    let restarted = !ledger.cursor;
+    for (let page = 0; page < MAX_PAGES && ledger.nets.size < count; page += 1) {
+      const txs = await patient(`${base}/chain${ledger.cursor ? `/${ledger.cursor}` : ''}`);
+      let fresh = 0;
+      for (const tx of txs) {
+        if (!ledger.nets.has(tx.txid)) fresh += 1;
+        ledger.nets.set(tx.txid, net(tx, mine));
+      }
+      ledger.cursor = txs.at(-1)?.txid ?? null;
+      // Reached the end (or known ground) while short: newer transactions are at the top.
+      if (!txs.length || (!fresh && !restarted)) {
+        if (restarted) break;
+        restarted = true;
+        ledger.cursor = null;
+      }
+    }
+    if (ledger.nets.size >= count) ledger.cursor = null;
+  }
+
+  /** What one transaction did to this address. Change sent back to itself cancels out. */
+  function net(tx, mine) {
+    const sum = (list) => list.reduce((n, o) => (o?.scriptpubkey_address === mine ? n + o.value : n), 0);
+    return sum(tx.vout) - sum(tx.vin.map((v) => v.prevout));
+  }
+
+  /** Exact lifetime totals, or null while the history has not been fully read. */
+  function totals(ledger, chain) {
+    if (ledger.nets.size !== chain.tx_count) return null;
+    let received = 0;
+    let sent = 0;
+    for (const units of ledger.nets.values()) {
+      if (units > 0) received += units;
+      else sent -= units;
+    }
+    // Check against the chain: what came in minus what went out must be the balance.
+    if (received - sent !== chain.funded_txo_sum - chain.spent_txo_sum) return null;
+    return { received: received / 1e8, sent: sent / 1e8 };
   }
 
   async function utxo(host, w) {
     const lower = w.address.toLowerCase();
     const mine = lower.startsWith('bc1') || lower.startsWith('ltc1') ? lower : w.address;
-    const stats = await json(`https://${host}/api/address/${w.address}`);
-    const txs = await allTransactions(host, w.address, stats.chain_stats.tx_count);
-    const sum = (list) => list.reduce((n, o) => (o?.scriptpubkey_address === mine ? n + o.value : n), 0);
-    // Net per transaction: change coming back to the same address is not money received.
-    const nets = txs.map((tx) => ({
-      hash: tx.txid,
-      time: tx.status?.block_time ?? null,
-      confirmed: Boolean(tx.status?.confirmed),
-      units: sum(tx.vout) - sum(tx.vin.map((v) => v.prevout)),
-    }));
-    const done = nets.filter((t) => t.confirmed);
-    const total = (sign) => done.reduce((n, t) => (Math.sign(t.units) === sign ? n + Math.abs(t.units) : n), 0) / 1e8;
+    const url = `https://${host}/api/address/${w.address}`;
+    const [stats, recent] = await Promise.all([patient(url), patient(`${url}/txs`)]);
+    const chain = stats.chain_stats;
+
+    const key = `${host}:${mine}`;
+    if (!ledgers.has(key)) {
+      if (ledgers.size >= 500) ledgers.clear();
+      ledgers.set(key, { nets: new Map(), cursor: null, running: null });
+    }
+    const ledger = ledgers.get(key);
+    ledger.running ??= fill(ledger, `${url}/txs`, mine, chain.tx_count)
+      .catch((error) => console.warn(`History scan stopped at ${ledger.nets.size}/${chain.tx_count}: ${error.message}`))
+      .finally(() => { ledger.running = null; });
+    const { running } = ledger;
+    await Promise.race([running, sleep(waitMs)]);
+
+    const found = totals(ledger, chain);
     return {
-      received: total(1),
-      sent: total(-1),
-      // null when every transaction was read; otherwise how many the totals cover.
-      partial: done.length >= stats.chain_stats.tx_count ? null : done.length,
+      ...(found ?? {}),
+      // Set while totals are unknown: progress so far, and a promise for the finished scan.
+      scanning: found ? null : { read: ledger.nets.size, of: chain.tx_count, done: running },
       pending: ((stats.mempool_stats?.funded_txo_sum ?? 0) - (stats.mempool_stats?.spent_txo_sum ?? 0)) / 1e8,
-      list: nets.map((t) => ({ hash: t.hash, time: t.time, amount: t.units / 1e8 })),
+      list: recent.map((tx) => ({ hash: tx.txid, time: tx.status?.block_time ?? null, amount: net(tx, mine) / 1e8 })),
     };
   }
 
@@ -224,7 +264,7 @@ function createHistory({ fetchImpl = fetch } = {}) {
       const found = await work();
       const value = { ...found, list: found.list.filter((t) => t.amount !== 0).slice(0, SHOWN) };
       if (cache.size > 2000) cache.clear();
-      cache.set(key, { value, at: Date.now() });
+      if (!value.scanning) cache.set(key, { value, at: Date.now() });
       return value;
     } catch (error) {
       console.warn(`History lookup failed (${w.network}): ${error.message}`);

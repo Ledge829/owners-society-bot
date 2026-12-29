@@ -7,9 +7,9 @@ const {
   AttachmentBuilder, MediaGalleryBuilder, MediaGalleryItemBuilder, SeparatorBuilder, TextDisplayBuilder,
 } = require('discord.js');
 const { solidPng } = require('./png');
+const emojis = require('./emojis');
 
 const DEFAULT_COLOR = 0x3f3f46;
-const LOGO = '<:Ocm:1563423570174935081>';
 
 let read = () => null;
 const DEFAULT_LINK = 'https://discord.gg/ownerssociety';
@@ -36,7 +36,7 @@ function decorate(container, accent = color()) {
       new MediaGalleryItemBuilder().setURL(`attachment://${file.name}`),
     ))
     .addSeparatorComponents(new SeparatorBuilder())
-    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`${LOGO} **<${link}>**`));
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`${emojis.mark('Ocm')} **<${link}>**`));
   return [new AttachmentBuilder(file.data, { name: file.name })];
 }
 

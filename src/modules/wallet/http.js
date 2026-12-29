@@ -2,9 +2,9 @@
 
 /** JSON and JSON-RPC requests shared by the balance and history lookups. */
 function createHttp(fetchImpl) {
-  async function json(url, body) {
+  async function json(url, body, timeout = 8000) {
     const response = await fetchImpl(url, {
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(timeout),
       ...(body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
     });
     if (!response.ok) throw new Error(`HTTP ${response.status} from ${new URL(url).host}`);

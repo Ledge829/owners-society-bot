@@ -79,7 +79,7 @@ function createWalletCommands({ wallets, value, history }) {
       `## ${hidden ? '••••••' : `${usd(live.reduce((sum, w) => sum + w.usd, 0))} USD`}\n-# ${notes.join(' · ')}`,
     ], {
       rows: [
-        menu(`w:pick:${userId}:${hidden ? 1 : 0}`, 'Select a wallet for details', walletOptions(list).map((option, i) => ({
+        menu(`w:pick:${userId}:${hidden ? 1 : 0}:${renders += 1}`, 'Select a wallet for details', walletOptions(list).map((option, i) => ({
           ...option,
           description: hidden ? '••••' : list[i].usd !== null ? usd(list[i].usd) : isLive(list[i]) ? 'Balance unavailable' : 'Address only',
         }))),
@@ -96,6 +96,30 @@ function createWalletCommands({ wallets, value, history }) {
 
   const coins = (n) => n.toLocaleString('en-US', { maximumFractionDigits: 8 });
 
+  let renders = 0; // makes menu ids unique, so Discord clears the previous selection
+  const latest = new Map(); // per message, the newest click
+
+  /** A slow answer must not overwrite a newer click on the same message. */
+  function claim(i) {
+    const key = i.message?.id ?? i.id;
+    const mine = Symbol('click');
+    if (latest.size > 1000) latest.clear();
+    latest.set(key, mine);
+    return () => latest.get(key) === mine;
+  }
+
+  /** Shows a wallet, then updates the card again once the full history has been read. */
+  async function showDetail(i, userId, wallet, hidden, current = () => true) {
+    const first = await detailView(userId, wallet, hidden);
+    if (!current()) return;
+    await i.editReply(edit(first.payload));
+    if (!first.pending) return;
+    await first.pending;
+    if (!current()) return;
+    const second = await detailView(userId, wallet, hidden);
+    if (current()) await i.editReply(edit(second.payload));
+  }
+
   /**
    * One wallet in detail: balance, totals and the last five transfers.
    * A wallet without an id was typed into /bal and is not saved.
@@ -110,12 +134,10 @@ function createWalletCommands({ wallets, value, history }) {
     facts.push(`**Confirmed Balance:** ${!live ? 'Address only' : priced.amount === null ? 'Unavailable right now' : money(priced.amount)}`);
     if (past?.pending) facts.push(`**Pending:** ${past.pending > 0 ? '+' : '-'}${money(Math.abs(past.pending))}`);
     if (past?.received !== undefined) {
-      const range = past.partial === null ? '' : ` (last ${past.partial} transactions)`;
-      facts.push(`**Total Amount Received${range}:** ${money(past.received)}`, `**Total Amount Sent${range}:** ${money(past.sent)}`);
-    } else if (past?.list.length) {
-      // Only the newest transfers are known here, so these are not lifetime totals.
-      const total = (sign) => past.list.reduce((n, t) => (Math.sign(t.amount) === sign ? n + Math.abs(t.amount) : n), 0);
-      facts.push(`**Received (last ${past.list.length}):** ${money(total(1))}`, `**Sent (last ${past.list.length}):** ${money(total(-1))}`);
+      facts.push(`**Total Amount Received:** ${money(past.received)}`, `**Total Amount Sent:** ${money(past.sent)}`);
+    } else if (past?.scanning) {
+      const { read, of } = past.scanning;
+      facts.push(`**Total Received / Sent:** still adding up (${read} of ${of} transactions). Open this coin again shortly.`);
     }
     if (priced.price !== null) facts.push(`**${asset} Price:** ${usd(priced.price)}`);
 
@@ -135,18 +157,19 @@ function createWalletCommands({ wallets, value, history }) {
     if (copyId.length <= 100) buttons.push(views.button(copyId, 'Copy Address', ButtonStyle.Primary));
     const url = addressUrl(wallet);
     if (url) buttons.push(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Explorer').setURL(url));
-    return card(`${TOKENS[asset] ? asset : NETWORKS[network].name} Balance`, [
+    const payload = card(`${TOKENS[asset] ? asset : NETWORKS[network].name} Balance`, [
       `${wallet.label ? `**${plain(wallet.label)}**\n` : ''}\`${wallet.address}\``,
       facts.join('\n'),
       `**Recent transfers**\n${transfers}${priced.price === null ? '' : "\n-# Dollar values use today's price."}`,
     ], {
       emoji: emojis.tag(asset).trim() || EMOJI.logo,
       rows: [
-        ...(saved ? [menu(`w:show:${userId}:${flag}`, 'Switch wallet',
+        ...(saved ? [menu(`w:show:${userId}:${flag}:${renders += 1}`, 'Switch wallet',
           walletOptions(wallets.list(userId)).map((o) => ({ ...o, default: o.value === String(wallet.id) })))] : []),
         ...(buttons.length ? [views.row(...buttons)] : []),
       ],
     });
+    return { payload, pending: past?.scanning?.done ?? null };
   }
 
   return {
@@ -170,7 +193,7 @@ function createWalletCommands({ wallets, value, history }) {
       if (problem) return i.reply(notice(problem));
       if (token && !TOKENS[token]?.[network]) return i.reply(notice(`${token} is not supported on ${NETWORKS[network].name}.`));
       await i.deferReply();
-      return i.editReply(edit(await detailView(i.user.id, { asset: assetOf(network, token), network, address, label: null })));
+      return showDetail(i, i.user.id, { asset: assetOf(network, token), network, address, label: null }, false);
     },
 
     async addy(i) {
@@ -214,20 +237,19 @@ function createWalletCommands({ wallets, value, history }) {
       if (action === 'addr') return i.reply({ content: a, flags: MessageFlags.Ephemeral });
       // Balance buttons belong to whoever ran /mybal.
       if (i.user.id !== a) return i.reply(notice('These are not your balances. Use `/mybal`.'));
-      if (action === 'hide') {
+      if (action === 'hide' || action === 'home') {
+        const current = claim(i);
         await i.deferUpdate();
-        return i.editReply(edit(await balancesView(a, b === '1')));
-      }
-      if (action === 'home') {
-        await i.deferUpdate();
-        return i.editReply(edit(await balancesView(a, b === '1')));
+        const view = await balancesView(a, b === '1');
+        return current() ? i.editReply(edit(view)) : undefined;
       }
       if (action === 'pick' || action === 'show') {
         const wallet = wallets.find(a, i.values[0]);
         if (!wallet) return i.reply(notice('That wallet was removed.'));
         // The details replace the card that was clicked.
+        const current = claim(i);
         await i.deferUpdate();
-        return i.editReply(edit(await detailView(a, wallet, b === '1')));
+        return showDetail(i, a, wallet, b === '1', current);
       }
       if (action === 'copy') {
         const wallet = wallets.find(a, b);

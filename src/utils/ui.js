@@ -1,14 +1,15 @@
 'use strict';
 
+const emojis = require('./emojis');
 const {
   ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, MessageFlags,
 } = require('discord.js');
 const brand = require('./brand');
 
 const EMOJI = Object.freeze({
-  logo: '<:Ocm:1563423570174935081>',
-  warning: '<:Paragon:1558490879696830514>',
-  forward: '<:Forward:1559211824434388992>',
+  get logo() { return emojis.mark('Ocm'); },
+  get warning() { return emojis.mark('Paragon'); },
+  get forward() { return emojis.mark('Forward'); },
   giveaway: '<:Giveaways:1572859966140715118>',
 });
 

@@ -600,8 +600,8 @@ test('wallet detail: last five transfers, real totals, copy and no made-up histo
       txid: 'spend', status: { confirmed: true, block_time: 2000 }, vin: [{ prevout: { scriptpubkey_address: ltc, value: 500000000 } }],
       vout: [{ scriptpubkey_address: 'other', value: 100000000 }, { scriptpubkey_address: ltc, value: 400000000 }],
     };
-    if (url.endsWith('/txs')) return ok([spend, receipt(0), receipt(1), receipt(2)]);
-    if (url.endsWith('/chain/tx2')) return ok([receipt(3), receipt(4), receipt(5), receipt(6)]);
+    if (url.endsWith('/txs') || url.endsWith('/txs/chain')) return ok([spend, receipt(0), receipt(1), receipt(2), receipt(3)]);
+    if (url.endsWith('/chain/tx3')) return ok([receipt(4), receipt(5), receipt(6)]);
     if (url.includes('litecoinspace')) return ok({ chain_stats: { funded_txo_sum: 1100000000, spent_txo_sum: 500000000, tx_count: 8 } });
     if (url.includes('eth.blockscout')) {
       return ok({ result: [{ hash: '0xabc', timeStamp: '5', from: eth, to: '0x2', value: '1000000000000000000', isError: '0' }] });
@@ -633,7 +633,7 @@ test('wallet detail: last five transfers, real totals, copy and no made-up histo
   assert.equal(first.match(/View transaction/g).length, 5);
   const second = (await pick(ids[1], 'show')).out;
   assert.match(second, /➖ \*\*\$10\.00/);
-  assert.match(second, /Sent \(last 1\)/);
+  assert.doesNotMatch(second, /Total Amount|Sent \(last/);
   assert.match((await pick(ids[2])).out, /Not available for this network/);
   assert.equal((await step({ customId: `w:copy:u:${ids[0]}`, isButton: () => true })).raw[0].content, ltc);
   assert.match((await step({ customId: `w:copy:u:${ids[0]}`, user: { id: 'x' }, isButton: () => true })).out, /not your balances/);
@@ -651,4 +651,44 @@ test('wallet detail: last five transfers, real totals, copy and no made-up histo
   assert.equal(services.wallets.list('u').length, 3);
 
   assert.equal(require('../src/modules/wallet/history').tronHex('TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t'), '41a614f803b6fd780986a42c78ec9c7f77e6ded13c');
+});
+
+test('wallet totals: retried, resumed and never shown unfinished; the newest click wins', async () => {
+  const { createHistory } = require('../src/modules/wallet/history');
+  const address = `ltc1q${'b'.repeat(38)}`;
+  const tx = (n) => ({ txid: `t${n}`, status: { confirmed: true, block_time: n }, vin: [], vout: [{ scriptpubkey_address: address, value: 100 }] });
+  const all = Array.from({ length: 60 }, (_, n) => tx(n));
+  let broken = true;
+  let flaky = 2;
+  const fetchImpl = async (url) => {
+    const ok = (body) => ({ ok: true, json: async () => body });
+    if (url.endsWith(address)) return ok({ chain_stats: { tx_count: 60, funded_txo_sum: 6000, spent_txo_sum: 0 } });
+    if (url.endsWith('/txs')) return ok(all.slice(0, 25));
+    const after = url.split('/txs/chain')[1].slice(1);
+    if (after === 't24' && flaky) { flaky -= 1; return { ok: false, status: 429 }; }
+    if (after === 't49' && broken) return { ok: false, status: 500 };
+    const from = after ? all.findIndex((t) => t.txid === after) + 1 : 0;
+    return ok(all.slice(from, from + 25));
+  };
+  const history = createHistory({ fetchImpl, pauseMs: 1, waitMs: 500 });
+  const wallet = { network: 'litecoin', asset: 'LTC', address };
+  const first = await history(wallet);
+  assert.equal(first.received, undefined);
+  assert.equal(first.scanning.read, 50);
+  assert.equal(first.list.length, 5);
+  broken = false;
+  const second = await history(wallet);
+  assert.equal(second.scanning, null);
+  assert.equal(second.received, 0.00006);
+  assert.equal(second.sent, 0);
+});
+
+test('the logo uses the application copy of the emoji', async () => {
+  const emojis = require('../src/utils/emojis');
+  const made = [];
+  const client = { application: { emojis: { create: async ({ name }) => { made.push(name); return { id: '42' }; } } } };
+  await emojis.copyMarks(client, [{ name: 'Forward', id: '7' }], async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) }));
+  assert.deepEqual(made, ['Ocm', 'Paragon']);
+  assert.equal(emojis.mark('Ocm'), '<:Ocm:42>');
+  assert.match(text(require('../src/utils/ui').panel('t', 'b')), /<:Ocm:42>/);
 });
