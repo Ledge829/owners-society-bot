@@ -1,8 +1,10 @@
 'use strict';
 
 // One server, one look: every card gets the same colour, line, logo and link.
+const fs = require('node:fs');
+const path = require('node:path');
 const {
-  AttachmentBuilder, MediaGalleryBuilder, MediaGalleryItemBuilder, TextDisplayBuilder,
+  AttachmentBuilder, MediaGalleryBuilder, MediaGalleryItemBuilder, SeparatorBuilder, TextDisplayBuilder,
 } = require('discord.js');
 const { solidPng } = require('./png');
 
@@ -11,9 +13,11 @@ const LOGO = '<:Ocm:1563423570174935081>';
 
 let read = () => null;
 const DEFAULT_LINK = 'https://discord.gg/ownerssociety';
-let line = null;
+// The default line: a white band sliding across charcoal.
+const ANIMATED = fs.readFileSync(path.join(__dirname, '..', '..', 'assets', 'line.gif'));
+let solid = null;
 
-/** read() returns { color, link, thumbnail, thumbnail_ext } or undefined. */
+/** read() returns { color, link, thumbnail, thumbnail_ext, line } or undefined. */
 const configure = (reader) => { read = reader; };
 const settings = () => read() ?? {};
 const color = () => settings().color ?? DEFAULT_COLOR;
@@ -21,13 +25,19 @@ const color = () => settings().color ?? DEFAULT_COLOR;
 /** Appends the line and footer. Returns the files the message must carry. */
 function decorate(container, accent = color()) {
   const link = settings().link ?? DEFAULT_LINK;
-  if (line?.color !== accent) line = { color: accent, data: solidPng(accent) };
+  let file = { name: 'line.gif', data: ANIMATED };
+  if (settings().line === 'solid') {
+    if (solid?.color !== accent) solid = { color: accent, data: solidPng(accent) };
+    file = { name: 'line.png', data: solid.data };
+  }
   container.setAccentColor(accent)
+    .addSeparatorComponents(new SeparatorBuilder())
     .addMediaGalleryComponents(new MediaGalleryBuilder().addItems(
-      new MediaGalleryItemBuilder().setURL('attachment://line.png'),
+      new MediaGalleryItemBuilder().setURL(`attachment://${file.name}`),
     ))
+    .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`${LOGO} **<${link}>**`));
-  return [new AttachmentBuilder(line.data, { name: 'line.png' })];
+  return [new AttachmentBuilder(file.data, { name: file.name })];
 }
 
 /** The configured thumbnail, or the fallback URL. */

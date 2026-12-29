@@ -74,7 +74,9 @@ const brandCommand = base('brand', 'Line colour, link and thumbnail (owner or de
 sub(brandCommand, 'set', 'Change the look of every embed', (s) => s
   .addStringOption((o) => o.setName('color').setDescription('Line colour, e.g. #5865F2'))
   .addAttachmentOption((o) => o.setName('thumbnail').setDescription('Thumbnail image (1 MB max)'))
-  .addStringOption((o) => o.setName('link').setDescription('Link shown under the line').setMaxLength(100)));
+  .addStringOption((o) => o.setName('link').setDescription('Link shown under the line').setMaxLength(100))
+  .addStringOption((o) => o.setName('line').setDescription('Default: animated black and white')
+    .addChoices({ name: 'Animated black and white', value: 'animated' }, { name: 'Solid line in your colour', value: 'solid' })));
 sub(brandCommand, 'reset', 'Go back to the default look');
 
 const guide = base('guide', 'Owner guides (owner or developer)');

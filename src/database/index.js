@@ -112,6 +112,8 @@ const MIGRATIONS = [
      id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT NOT NULL, user_id TEXT NOT NULL, username TEXT NOT NULL,
      details TEXT NOT NULL, amount TEXT, proof TEXT NOT NULL, added_by TEXT NOT NULL, created_at INTEGER NOT NULL);
    CREATE INDEX scams_user ON scams (guild_id, user_id);`,
+
+  `ALTER TABLE brand ADD COLUMN line TEXT;`,
 ];
 
 function transaction(db, work) {

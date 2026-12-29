@@ -362,7 +362,7 @@ test('embed JSON: validated, sent with line and footer, buttons reply', async ()
   });
   await run(modal.i);
   assert.match(text(modal.out), /Sent to/);
-  assert.match(text(w.sent.at(-1)), /attachment:\/\/line\.png/);
+  assert.match(text(w.sent.at(-1)), /attachment:\/\/line\.gif/);
   const press = interaction({ ...base, customId: 'e:1:b0', isButton: () => true });
   await run(press.i);
   assert.match(text(press.out), /secret text/);
@@ -376,6 +376,11 @@ test('brand settings persist and coin emojis resolve by name', () => {
   w.services.brandStore.set('g', { color: 0xff0000, thumbnail: Buffer.from('x'), thumbnail_ext: 'png' });
   assert.equal(require('../src/utils/brand').color(), 0xff0000);
   assert.equal(require('../src/utils/brand').thumbnail('a').url, 'attachment://thumb.png');
+  w.services.brandStore.reset('g');
+  const { panel } = require('../src/utils/ui');
+  assert.match(text(panel('t', 'b')), /line\.gif/);
+  w.services.brandStore.set('g', { line: 'solid' });
+  assert.match(text(panel('t', 'b')), /line\.png/);
   w.services.brandStore.reset('g');
   assert.match(text(require('../src/utils/ui').panel('t', 'b')), /\*\*<https:\/\/discord\.gg\/ownerssociety>\*\*/);
   const emojis = require('../src/utils/emojis');

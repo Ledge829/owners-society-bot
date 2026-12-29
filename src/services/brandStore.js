@@ -1,6 +1,6 @@
 'use strict';
 
-const COLUMNS = ['color', 'link', 'thumbnail', 'thumbnail_ext'];
+const COLUMNS = ['color', 'link', 'thumbnail', 'thumbnail_ext', 'line'];
 
 function createBrandStore(db) {
   const read = db.prepare('SELECT * FROM brand WHERE guild_id = ?');

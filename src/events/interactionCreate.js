@@ -134,6 +134,8 @@ function createInteractionHandler(services) {
         changes.color = parseColor(colour);
         if (changes.color === null) return deny(i, 'Use a hex colour like #5865F2.');
       }
+      const style = i.options.getString('line');
+      if (style !== null) changes.line = style;
       const link = i.options.getString('link');
       if (link !== null) {
         const full = /^https?:\/\//i.test(link) ? link : `https://${link}`;
@@ -151,7 +153,7 @@ function createInteractionHandler(services) {
         changes.thumbnail = Buffer.from(await response.arrayBuffer());
         changes.thumbnail_ext = ext;
       }
-      if (!Object.keys(changes).length) return done('Brand', 'Give a color, thumbnail or link to change.');
+      if (!Object.keys(changes).length) return done('Brand', 'Give a color, thumbnail, link or line to change.');
       brandStore.set(i.guildId, changes);
       network.audit(i.guildId, i.user.id, 'brand.set', { keys: Object.keys(changes) });
       return done('Brand updated', 'This is how every embed looks now.');
