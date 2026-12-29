@@ -1,4 +1,6 @@
 'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
 
 // Coin emojis are matched by name (the bot's own first, then the server's). Missing ones are
 // downloaded from CoinGecko, which already provides our prices, and uploaded to the application.
@@ -29,6 +31,33 @@ async function copyMarks(client, existing, fetchImpl = fetch) {
 
 const mark = (name) => own.get(name) ?? `<:${name}:${MARKS[name]}>`;
 
+// The server's own artwork, shipped in assets/emojis and uploaded to the application as "os_<name>".
+// It takes priority over any other emoji of the same coin.
+const ART_DIR = path.join(__dirname, '../../assets/emojis');
+const ART = ['Litecoin', 'Bitcoin', 'Ethereum', 'Tether', 'BnB', 'Sol', 'Tron', 'Plus', 'Minus', 'Like', 'Dislike'];
+const FALLBACK = { Plus: '➕', Minus: '➖', Like: '👍', Dislike: '👎' };
+const art = new Map();
+
+async function uploadArt(client, existing) {
+  const wanted = ART.filter((name) => !art.has(name));
+  if (!wanted.length) return;
+  const have = existing ?? [...((await client.application.emojis.fetch().catch(() => null))?.values() ?? [])];
+  for (const name of wanted) {
+    try {
+      const full = `os_${name}`;
+      const emoji = have.find((e) => e.name === full)
+        ?? await client.application.emojis.create({ attachment: fs.readFileSync(path.join(ART_DIR, `${name}.png`)), name: full });
+      art.set(name, { id: emoji.id, name: full, animated: false });
+    } catch (error) {
+      console.warn(`Emoji ${name} failed: ${error.message}`);
+    }
+  }
+}
+
+const format = (e) => `<${e.animated ? 'a' : ''}:${e.name}:${e.id}>`;
+/** Plus, minus, like and dislike; the standard emoji until the upload has worked. */
+const icon = (name) => (art.has(name) ? format(art.get(name)) : FALLBACK[name]);
+
 const MAX_BYTES = 256_000; // Discord's emoji limit
 const found = new Map();
 
@@ -39,7 +68,7 @@ function register(emojis) {
   }
 }
 
-const missing = () => Object.values(COINS).filter(([name]) => !found.has(name.toLowerCase()));
+const missing = () => Object.values(COINS).filter(([name]) => !art.has(name) && !found.has(name.toLowerCase()));
 
 async function download(url, fetchImpl) {
   const response = await fetchImpl(url, { signal: AbortSignal.timeout(8000) });
@@ -74,6 +103,7 @@ async function load(client, guildId, fetchImpl) {
   const app = await client.application.emojis.fetch().catch(() => null);
   register(app?.values() ?? []);
   if (app) await copyMarks(client, [...app.values()], fetchImpl);
+  if (app) await uploadArt(client, [...app.values()]);
   const guild = await client.guilds.fetch(guildId).catch(() => null);
   const own = await guild?.emojis.fetch().catch(() => null);
   register(own?.values() ?? []);
@@ -83,11 +113,15 @@ async function load(client, guildId, fetchImpl) {
 }
 
 /** For select menu options: { id, name } or null. */
-const coin = (asset) => (COINS[asset] ? found.get(COINS[asset][0].toLowerCase()) ?? null : null);
+const coin = (asset) => {
+  if (!COINS[asset]) return null;
+  const [name] = COINS[asset];
+  return art.get(name) ?? found.get(name.toLowerCase()) ?? null;
+};
 /** For text: "<:Name:id> " or "". */
 const tag = (asset) => {
   const e = coin(asset);
-  return e ? `<${e.animated ? 'a' : ''}:${e.name}:${e.id}> ` : '';
+  return e ? `${format(e)} ` : '';
 };
 
-module.exports = { mark, copyMarks, load, upload, register, missing, coin, tag };
+module.exports = { icon, uploadArt, mark, copyMarks, load, upload, register, missing, coin, tag };

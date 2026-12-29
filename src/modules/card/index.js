@@ -1,4 +1,5 @@
 'use strict';
+const emojis = require('../../utils/emojis');
 
 // User cards (likes, dislikes, staff titles) and the staff-verified scam record.
 const {
@@ -63,7 +64,7 @@ function createCards({ db, permissions, guildConfig, network }) {
     const titles = q.userTitles.all(guildId, user.id).map((t) => `${EMOJI.forward} **${views.safe(t.name)}**`);
     const reports = q.scams.all(guildId, user.id).length;
     const blocks = [
-      `\`${user.id}\`\n\n👍 **${likes}** likes · 👎 **${dislikes}** dislikes`,
+      `\`${user.id}\`\n\n${emojis.icon('Like')} **${likes}** likes · ${emojis.icon('Dislike')} **${dislikes}** dislikes`,
       `### Titles\n${titles.join('\n') || 'No titles yet.'}`,
     ];
     if (reports) blocks.push(`${EMOJI.warning} **${reports} verified scam report(s).** Use \`${guildConfig.get(guildId).prefix}check ${user.id}\`.`);
@@ -103,7 +104,7 @@ function createCards({ db, permissions, guildConfig, network }) {
     if (old === value) return message.reply(reply('Rep', `You already ${word}d <@${user.id}>.`));
     q.setVote.run(message.guildId, user.id, message.author.id, value, Date.now());
     const { likes, dislikes } = q.tally.get(message.guildId, user.id);
-    return message.reply(reply('Rep', `${old ? 'Changed your vote: you now' : 'You'} ${word}d <@${user.id}>.\n👍 ${likes} · 👎 ${dislikes}`));
+    return message.reply(reply('Rep', `${old ? 'Changed your vote: you now' : 'You'} ${word}d <@${user.id}>.\n${emojis.icon('Like')} ${likes} · ${emojis.icon('Dislike')} ${dislikes}`));
   }
 
   async function lookup(message, args, prefix, name, build) {

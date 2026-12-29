@@ -158,7 +158,7 @@ function createWalletCommands({ wallets, value, history }) {
     else if (!past.list.length && past.scanning) transfers = 'Still loading.';
     else if (!past.list.length) transfers = 'No recent transfers found.';
     else {
-      transfers = past.list.map((t) => `${t.amount > 0 ? '➕' : '➖'} **${money(Math.abs(t.amount))}** - [View transaction](${txUrl(network, t.hash)})${t.time ? ` · <t:${t.time}:R>` : ' · pending'}`).join('\n');
+      transfers = past.list.map((t) => `${emojis.icon(t.amount > 0 ? 'Plus' : 'Minus')} **${money(Math.abs(t.amount))}** - [View transaction](${txUrl(network, t.hash)})${t.time ? ` · <t:${t.time}:R>` : ' · pending'}`).join('\n');
     }
 
     const saved = wallet.id !== undefined;

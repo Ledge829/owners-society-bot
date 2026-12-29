@@ -732,3 +732,20 @@ test('totals for account chains: whole history, fees counted, partial and BSC ke
   const xrp = await history({ network: 'xrp', asset: 'XRP', address: 'rMe' });
   assert.deepEqual([xrp.received, xrp.sent], [5, 1]);
 });
+
+test('bundled artwork is uploaded once, overrides other coin emojis and replaces the standard ones', async () => {
+  const emojis = require('../src/utils/emojis');
+  assert.equal(emojis.icon('Like'), '👍');
+  emojis.register([{ name: 'Litecoin', id: '1' }]);
+  const made = [];
+  const client = { application: { emojis: {
+    fetch: async () => new Map([['9', { name: 'os_Like', id: '9' }]]),
+    create: async ({ name, attachment }) => { assert.ok(attachment.length > 0 && attachment.length < 256_000); made.push(name); return { name, id: '5' }; },
+  } } };
+  await emojis.uploadArt(client);
+  await emojis.uploadArt(client);
+  assert.equal(made.length, 10);
+  assert.ok(!made.includes('os_Like'));
+  assert.equal(emojis.icon('Like'), '<:os_Like:9>');
+  assert.equal(emojis.tag('LTC'), '<:os_Litecoin:5> ');
+});
