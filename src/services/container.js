@@ -20,7 +20,6 @@ const { createCards } = require('../modules/card');
 const { createTools } = require('../modules/tools');
 const { createPremium } = require('../modules/premium');
 const { createGuides } = require('../modules/guides');
-const { createSender } = require('../modules/sender');
 const { createInviteHealth } = require('../modules/network/health');
 
 /** Builds every module once. The renderer is passed in so tests can replace it. */
@@ -42,7 +41,6 @@ function createServices(config, db, { render, pause, fetchImpl }) {
   s.wallets = createWalletStore(db);
   s.walletCommands = createWalletCommands({ wallets: s.wallets, value: createBalances({ fetchImpl }), history: createHistory({ fetchImpl, moralisKey: config.moralisKey }) });
   s.afk = createAfk({ db, automod: s.automod, guildId: config.guildId });
-  s.sender = createSender(s);
   s.guides = createGuides(s);
   s.premium = createPremium(s);
   s.cards = createCards(s);

@@ -30,7 +30,7 @@ Staff actions need the staff role, including for the owner.
 | `,close` or the **Close** button (in a ticket) | ticket owner, staff |
 | `/user servers [user]` | anyone, also in DMs |
 | `/userservers add` / `remove` | staff |
-| `/embed create` / `json`, `/brand set` / `reset` | owner, developer |
+| `/brand set` / `reset` | owner, developer |
 | `/guide …`, `/premium …` | owner, developer |
 | `,card`, `,like`, `,dislike`, `,check` (mention, ID, username or reply) | anyone in the server |
 | `/title create` / `delete` | owner, developer |
@@ -77,16 +77,6 @@ Two panels: free (**Browse Guides**, **Get Premium**) and premium (**Browse Prem
 `/guide add`, `content` (typed or from a .txt/.md file), `remove` and `intro` manage guides. The bot does not handle
 payments. Owner and developer only.
 
-## JSON for /embed json
-```json
-{
-  "title": "Rules", "description": "Read before chatting.", "color": "#5865F2",
-  "fields": [{ "name": "1", "value": "Be decent." }],
-  "buttons": [{ "label": "Website", "url": "https://example.com" }, { "label": "Help", "reply": "Open a ticket." }],
-  "options": [{ "label": "FAQ", "reply": "..." }]
-}
-```
-
 ## Railway
 Attach a Volume (e.g. at `/data`), set `DATABASE_PATH=/data/bot.db` and the other variables, start with `npm start`.
 Run **one** instance. Register commands once with `npm run register`. The health check answers on `PORT`.
@@ -101,4 +91,4 @@ It has **not** been run against real Discord. Check this list on a private test 
 - [ ] Ticket: open → links → Done → screenshot → Send to staff → Review → Finish → role
 - [ ] `,close`, and restart the bot during the one-hour wait
 - [ ] `/userservers add`, `remove`, `/user servers`
-- [ ] `/embed create`, `/embed json`, `/brand set`
+- [ ] `/brand set`

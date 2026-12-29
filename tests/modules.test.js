@@ -106,7 +106,7 @@ function world() {
   return { db, services, say, click, sent, dms, roleAdds, rendered, invites, client };
 }
 
-test('command definitions build', () => assert.equal(commands.length, 14));
+test('command definitions build', () => assert.equal(commands.length, 13));
 
 test('automod deletes whole words only and respects bypasses', async () => {
   const w = world();
@@ -348,29 +348,6 @@ test('staff add via /userservers while tickets are frozen', async () => {
   assert.equal(w.services.network.total('g', 'owner1'), 75000);
 });
 
-test('embed JSON: validated, sent with line and footer, buttons reply', async () => {
-  const w = world();
-  const { normalize } = require('../src/modules/sender/format');
-  assert.throws(() => normalize({}), /Add a title/);
-  assert.throws(() => normalize({ title: 'x', buttons: [{ label: 'a', url: 'javascript:1' }] }), /http/);
-  assert.equal(normalize({ embeds: [{ title: 'T', color: 255 }] }).color, 255);
-  const run = createInteractionHandler(w.services);
-  const base = { guildId: 'g', guild: { id: 'g', ownerId: 'boss', channels: { fetch: async () => ({ send: async (p) => w.sent.push(p) }) } } };
-  const modal = interaction({
-    ...base, user: { id: 'boss' }, customId: 'eb:json:c1', isModalSubmit: () => true,
-    fields: { getTextInputValue: () => '{"title":"Hello","buttons":[{"label":"Info","reply":"secret text"}]}' },
-  });
-  await run(modal.i);
-  assert.match(text(modal.out), /Sent to/);
-  assert.match(text(w.sent.at(-1)), /attachment:\/\/line\.gif/);
-  const press = interaction({ ...base, customId: 'e:1:b0', isButton: () => true });
-  await run(press.i);
-  assert.match(text(press.out), /secret text/);
-  const denied = interaction({ ...base, customId: 'eb:json:c1', isModalSubmit: () => true });
-  await run(denied.i);
-  assert.match(text(denied.out), /Only the owner/);
-});
-
 test('brand settings persist and coin emojis resolve by name', () => {
   const w = world();
   w.services.brandStore.set('g', { color: 0xff0000, thumbnail: Buffer.from('x'), thumbnail_ext: 'png' });
@@ -389,35 +366,6 @@ test('brand settings persist and coin emojis resolve by name', () => {
   assert.equal(emojis.coin('BTC'), null);
   const png = require('../src/utils/png').solidPng(0x123456);
   assert.equal(png.subarray(1, 4).toString(), 'PNG');
-});
-
-test('embed builder: forms prefill, preview updates and send works', async () => {
-  const w = world();
-  const run = createInteractionHandler(w.services);
-  const base = {
-    guildId: 'g', user: { id: 'boss' }, channelId: 'c1',
-    guild: { id: 'g', ownerId: 'boss', channels: { fetch: async () => ({ send: async (p) => w.sent.push(p) }) } },
-  };
-  const step = async (extra) => {
-    const x = interaction({ ...base, ...extra });
-    await run(x.i);
-    return text(x.out);
-  };
-  const pick = (value) => ({ customId: 'eb:pick', values: [value], isStringSelectMenu: () => true });
-  const submit = (form, values) => ({
-    customId: `eb:form:${form}`, isModalSubmit: () => true, fields: { getTextInputValue: (k) => values[k] ?? '' },
-  });
-
-  await step({
-    commandName: 'embed', isChatInputCommand: () => true,
-    options: { getSubcommand: () => 'create', getChannel: () => null },
-  });
-  assert.match(await step(submit('text', { title: 'Rules', description: 'Be kind' })), /Rules/);
-  await step(submit('color', { color: '#0000ff' }));
-  assert.match(await step(pick('color')), /#0000ff/);
-  await step(submit('option', { label: 'One', reply: 'first' }));
-  assert.match(await step({ customId: 'eb:send', isButton: () => true }), /Sent to/);
-  assert.match(text(w.sent.at(-1)), /Rules/);
 });
 
 test('guides: separate free and premium panels, paid ticket, grant and revoke', async () => {

@@ -4,11 +4,11 @@ const { User, GuildMember } = require('discord.js');
 const { panel, EMOJI } = require('../utils/ui');
 const views = require('../modules/network/views');
 const brand = require('../utils/brand');
-const { parseColor, isUrl } = require('../modules/sender/format');
+const { parseColor, isUrl } = require('../utils/validate');
 const { extractCodes, lookupInvite } = require('../modules/network/invites');
 
 function createInteractionHandler(services) {
-  const { config, guildConfig, permissions, automod, network, tickets, snipeCommands, walletCommands, afk, sender, brandStore, guides, premium, cards, tools } = services;
+  const { config, guildConfig, permissions, automod, network, tickets, snipeCommands, walletCommands, afk, brandStore, guides, premium, cards, tools } = services;
 
   const reply = (i, title, body) => i.reply(panel(title, body.slice(0, 3800), { ephemeral: true }));
   const deny = (i, body) => i.reply(panel('Not allowed', body, { emoji: EMOJI.warning, ephemeral: true }));
@@ -116,7 +116,6 @@ function createInteractionHandler(services) {
       return i.options.getSubcommand() === 'add' ? addServer(i) : removeServer(i);
     },
 
-    embed: (i) => sender.command(i),
     guide: (i) => guides.command(i),
     premium: (i) => premium.command(i),
     title: (i) => cards.title(i),
@@ -244,14 +243,11 @@ function createInteractionHandler(services) {
       if (!networkOn && scope === 'net' && !closing) return frozen(i);
       if (scope === 'snipe') return snipeCommands.button(i, parts);
       if (scope === 'net') return tickets.component(i, parts);
-      if (scope === 'e') return sender.press(i, parts);
-      if (scope === 'eb') return sender.builderAction(i, parts);
       if (scope === 'ck') return cards.button(i, parts);
       if (scope === 'g') return ['buy', 'close', 'confirmclose'].includes(parts[0]) ? premium.component(i, parts) : guides.component(i, parts);
     }
     if (i.isModalSubmit?.() && i.customId.startsWith('sm:')) return cards.submit(i, i.customId.split(':').slice(1));
     if (i.isModalSubmit?.() && i.customId.startsWith('gm:')) return guides.submit(i, i.customId.split(':').slice(1));
-    if (i.isModalSubmit?.() && i.customId.startsWith('eb:')) return sender.builderAction(i, i.customId.split(':').slice(1));
     return undefined;
   }
 

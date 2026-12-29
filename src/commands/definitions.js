@@ -65,10 +65,6 @@ sub(userservers, 'remove', 'Remove a verified server', (s) => s
 
 const channelOption = (o) => o.setName('channel').setDescription('Where to send (default: here)')
   .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement);
-const embed = base('embed', 'Send an embed or message (owner or developer)');
-sub(embed, 'create', 'Build a message with buttons and dropdowns', (s) => s.addChannelOption(channelOption));
-sub(embed, 'json', 'Send from JSON', (s) => s.addChannelOption(channelOption)
-  .addAttachmentOption((o) => o.setName('file').setDescription('A .json file (or leave empty to type it)')));
 
 const brandCommand = base('brand', 'Line colour, link and thumbnail (owner or developer)');
 sub(brandCommand, 'set', 'Change the look of every embed', (s) => s
@@ -116,5 +112,5 @@ sub(scam, 'add', 'Staff: record a verified scam', (s) => s.addUserOption(memberO
 sub(scam, 'remove', 'Remove a report (owner or developer)', (s) => s.addIntegerOption(
   (o) => o.setName('report').setDescription('Report number').setRequired(true).setMinValue(1)));
 
-module.exports = [prefix, staffrole, settings, automod, thresholds, ticketpanel, userservers, embed, brandCommand, guide, premium, title, scam, network]
+module.exports = [prefix, staffrole, settings, automod, thresholds, ticketpanel, userservers, brandCommand, guide, premium, title, scam, network]
   .map((command) => command.toJSON());
