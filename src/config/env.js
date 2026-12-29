@@ -37,6 +37,7 @@ function readConfig(env = process.env) {
     ownerId: env.OWNER_ID || null,
     defaultPrefix,
     databasePath,
+    moralisKey: env.MORALIS_API_KEY || null,
     port: env.PORT ? Number(env.PORT) : null,
   });
 }

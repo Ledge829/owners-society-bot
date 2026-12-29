@@ -603,6 +603,7 @@ test('wallet detail: last five transfers, real totals, copy and no made-up histo
     if (url.endsWith('/txs') || url.endsWith('/txs/chain')) return ok([spend, receipt(0), receipt(1), receipt(2), receipt(3)]);
     if (url.endsWith('/chain/tx3')) return ok([receipt(4), receipt(5), receipt(6)]);
     if (url.includes('litecoinspace')) return ok({ chain_stats: { funded_txo_sum: 1100000000, spent_txo_sum: 500000000, tx_count: 8 } });
+    if (url.includes('action=txlistinternal')) return ok({ result: [] });
     if (url.includes('eth.blockscout')) {
       return ok({ result: [{ hash: '0xabc', timeStamp: '5', from: eth, to: '0x2', value: '1000000000000000000', isError: '0' }] });
     }
@@ -633,7 +634,7 @@ test('wallet detail: last five transfers, real totals, copy and no made-up histo
   assert.equal(first.match(/View transaction/g).length, 5);
   const second = (await pick(ids[1], 'show')).out;
   assert.match(second, /➖ \*\*\$10\.00/);
-  assert.doesNotMatch(second, /Total Amount|Sent \(last/);
+  assert.match(second, /Total Amount Sent \(approx\.\):\*\* \$10\.00/);
   assert.match((await pick(ids[2])).out, /Not available for this network/);
   assert.equal((await step({ customId: `w:copy:u:${ids[0]}`, isButton: () => true })).raw[0].content, ltc);
   assert.match((await step({ customId: `w:copy:u:${ids[0]}`, user: { id: 'x' }, isButton: () => true })).out, /not your balances/);
@@ -691,4 +692,43 @@ test('the logo uses the application copy of the emoji', async () => {
   assert.deepEqual(made, ['Ocm', 'Paragon']);
   assert.equal(emojis.mark('Ocm'), '<:Ocm:42>');
   assert.match(text(require('../src/utils/ui').panel('t', 'b')), /<:Ocm:42>/);
+});
+
+test('totals for account chains: whole history, fees counted, partial and BSC key handled', async () => {
+  const { createHistory } = require('../src/modules/wallet/history');
+  const me = `0x${'1'.repeat(40)}`;
+  const ok = (body) => ({ ok: true, json: async () => body });
+  const fetchImpl = async (url, options) => {
+    if (url.includes('moralis')) {
+      assert.equal(options.headers['X-API-Key'], 'k');
+      const row = (from, to, value) => ({ from_address: from, to_address: to, value, transaction_hash: '0xh', block_timestamp: '2026-12-01T00:00:00Z' });
+      return ok(url.includes('cursor=') ? { result: [row(me, '0x2', `3${'0'.repeat(18)}`)], cursor: null }
+        : { result: [row('0x2', me, `10${'0'.repeat(18)}`)], cursor: 'next' });
+    }
+    if (url.includes('action=txlistinternal')) return ok({ result: [{ from: '0x9', to: me, value: '500000000000000000', isError: '0' }] });
+    if (url.includes('action=txlist')) {
+      return ok({ result: [
+        { from: '0x2', to: me, value: '2000000000000000000', isError: '0' },
+        { from: me, to: '0x2', value: '1000000000000000000', isError: '0', gasUsed: '100000', gasPrice: '1000000000000' },
+      ] });
+    }
+    if (url.includes('xrplcluster')) {
+      const node = (Balance, before) => ({ ModifiedNode: { LedgerEntryType: 'AccountRoot', FinalFields: { Account: 'rMe', Balance }, PreviousFields: { Balance: before } } });
+      return ok({ result: { transactions: [{ meta: { AffectedNodes: [node('7000000', '2000000')] }, tx: {} }, { meta: { AffectedNodes: [node('6000000', '7000000')] }, tx: {} }] } });
+    }
+    return { ok: false, status: 500 };
+  };
+  const history = createHistory({ fetchImpl, pauseMs: 1, waitMs: 500, moralisKey: 'k' });
+
+  const eth = await history({ network: 'ethereum', asset: 'ETH', address: me });
+  assert.equal(eth.received, 2.5);
+  assert.equal(eth.sent, 1.1); // 1 sent plus 0.1 gas
+  assert.equal(eth.partial, null);
+
+  const bsc = await history({ network: 'bsc', asset: 'USDT', address: me });
+  assert.deepEqual([bsc.received, bsc.sent, bsc.list.length], [10, 3, 2]);
+  assert.equal(await createHistory({ fetchImpl })({ network: 'bsc', asset: 'USDT', address: me }), undefined);
+
+  const xrp = await history({ network: 'xrp', asset: 'XRP', address: 'rMe' });
+  assert.deepEqual([xrp.received, xrp.sent], [5, 1]);
 });

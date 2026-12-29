@@ -133,17 +133,29 @@ function createWalletCommands({ wallets, value, history }) {
     const facts = [`**Network:** ${NETWORKS[network].name}`];
     facts.push(`**Confirmed Balance:** ${!live ? 'Address only' : priced.amount === null ? 'Unavailable right now' : money(priced.amount)}`);
     if (past?.pending) facts.push(`**Pending:** ${past.pending > 0 ? '+' : '-'}${money(Math.abs(past.pending))}`);
+    let footnote = '';
     if (past?.received !== undefined) {
-      facts.push(`**Total Amount Received:** ${money(past.received)}`, `**Total Amount Sent:** ${money(past.sent)}`);
+      // Exact when the whole history was read and it adds up to the balance held now.
+      const adds = priced.amount !== null && Math.abs(past.received - past.sent - priced.amount) < 1e-6;
+      let [got, gave] = ['Total Amount Received', 'Total Amount Sent'];
+      if (past.partial) [got, gave] = [`Received (last ${past.partial} transactions)`, `Sent (last ${past.partial} transactions)`];
+      else if (!past.exact && !adds) {
+        [got, gave] = [`${got} (approx.)`, `${gave} (approx.)`];
+        footnote = '\n-# Approximate: the public records do not add up exactly to this balance.';
+      }
+      facts.push(`**${got}:** ${money(past.received)}`, `**${gave}:** ${money(past.sent)}`);
     } else if (past?.scanning) {
       const { read, of } = past.scanning;
-      facts.push(`**Total Received / Sent:** still adding up (${read} of ${of} transactions). Open this coin again shortly.`);
+      facts.push(`**Total Received / Sent:** still adding up (${read}${of === null ? '' : ` of ${of}`} transactions read).`);
+    } else if (past?.failed) {
+      facts.push('**Total Received / Sent:** could not be added up right now. Open this coin again shortly.');
     }
     if (priced.price !== null) facts.push(`**${asset} Price:** ${usd(priced.price)}`);
 
     let transfers;
     if (past === undefined) transfers = live ? 'Not available for this network. Open the explorer below.' : 'Not tracked for this wallet.';
     else if (past === null) transfers = 'Could not load them right now. Try again in a minute, or open the explorer.';
+    else if (!past.list.length && past.scanning) transfers = 'Still loading.';
     else if (!past.list.length) transfers = 'No recent transfers found.';
     else {
       transfers = past.list.map((t) => `${t.amount > 0 ? '➕' : '➖'} **${money(Math.abs(t.amount))}** - [View transaction](${txUrl(network, t.hash)})${t.time ? ` · <t:${t.time}:R>` : ' · pending'}`).join('\n');
@@ -160,7 +172,7 @@ function createWalletCommands({ wallets, value, history }) {
     const payload = card(`${TOKENS[asset] ? asset : NETWORKS[network].name} Balance`, [
       `${wallet.label ? `**${plain(wallet.label)}**\n` : ''}\`${wallet.address}\``,
       facts.join('\n'),
-      `**Recent transfers**\n${transfers}${priced.price === null ? '' : "\n-# Dollar values use today's price."}`,
+      `**Recent transfers**\n${transfers}${priced.price === null ? '' : "\n-# Dollar values use today's price."}${footnote}`,
     ], {
       emoji: emojis.tag(asset).trim() || EMOJI.logo,
       rows: [
