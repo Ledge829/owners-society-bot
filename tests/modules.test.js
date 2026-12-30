@@ -477,7 +477,9 @@ test('cards: one vote each, staff titles, verified scam records', async () => {
   w.client.users.fetch = async (id) => person(id);
   const last = async (user, content) => (await w.say(user, content)).replies;
 
-  assert.match(await last(ann, `,like <@${bob}>`), /liked/);
+  const voted = await last(ann, `,like <@${bob}>`);
+  assert.match(voted, /liked/);
+  assert.match(voted, /Reputation/);
   assert.match(await last(ann, `,like ${bob}`), /already liked/);
   assert.match(await last(ann, `,dislike ${bob}`), /Changed your vote/);
   assert.match(await last(ann, `,like ${ann}`), /cannot like yourself/);
@@ -692,7 +694,7 @@ test('bundled artwork is uploaded once, overrides other coin emojis and replaces
   } } };
   await emojis.uploadArt(client);
   await emojis.uploadArt(client);
-  assert.equal(made.length, 10);
+  assert.equal(made.length, 11);
   assert.ok(!made.includes('os_Like'));
   assert.equal(emojis.icon('Like'), '<:os_Like:9>');
   assert.equal(emojis.tag('LTC'), '<:os_Litecoin:5> ');

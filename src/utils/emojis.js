@@ -34,8 +34,8 @@ const mark = (name) => own.get(name) ?? `<:${name}:${MARKS[name]}>`;
 // The server's own artwork, shipped in assets/emojis and uploaded to the application as "os_<name>".
 // It takes priority over any other emoji of the same coin.
 const ART_DIR = path.join(__dirname, '../../assets/emojis');
-const ART = ['Litecoin', 'Bitcoin', 'Ethereum', 'Tether', 'BnB', 'Sol', 'Tron', 'Plus', 'Minus', 'Like', 'Dislike'];
-const FALLBACK = { Plus: '➕', Minus: '➖', Like: '👍', Dislike: '👎' };
+const ART = ['Litecoin', 'Bitcoin', 'Ethereum', 'Tether', 'BnB', 'Sol', 'Tron', 'Plus', 'Minus', 'Like', 'Dislike', 'Star'];
+const FALLBACK = { Plus: '➕', Minus: '➖', Like: '👍', Dislike: '👎', Star: '⭐' };
 const art = new Map();
 
 async function uploadArt(client, existing) {
@@ -55,7 +55,7 @@ async function uploadArt(client, existing) {
 }
 
 const format = (e) => `<${e.animated ? 'a' : ''}:${e.name}:${e.id}>`;
-/** Plus, minus, like and dislike; the standard emoji until the upload has worked. */
+/** Plus, minus, like, dislike and star; the standard emoji until the upload has worked. */
 const icon = (name) => (art.has(name) ? format(art.get(name)) : FALLBACK[name]);
 
 const MAX_BYTES = 256_000; // Discord's emoji limit

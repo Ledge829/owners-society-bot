@@ -1,7 +1,7 @@
 'use strict';
 
 const http = require('node:http');
-const { Client, Events, GatewayIntentBits, Partials } = require('discord.js');
+const { ActivityType, Client, Events, GatewayIntentBits, Partials } = require('discord.js');
 const { loadEnvFile, readConfig } = require('./config/env');
 const { openDatabase } = require('./database');
 const { createServices } = require('./services/container');
@@ -28,6 +28,11 @@ const client = new Client({
   ],
   partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.User, Partials.GuildMember],
   allowedMentions: { parse: [], repliedUser: false },
+  // A custom status shows "state"; Discord requires "name" but does not display it.
+  presence: {
+    status: 'online',
+    activities: [{ type: ActivityType.Custom, name: 'status', state: 'Operational at .gg/ownerssociety' }],
+  },
 });
 
 const safely = (handler) => (...args) => Promise.resolve()

@@ -12,6 +12,7 @@ const MAX_TITLES = 25;
 
 const note = (body, options = {}) => views.card('Owners Society', [body], { ephemeral: true, ...options });
 const reply = (title, body) => views.card(title, [body]);
+const reputation = (body) => views.card('Reputation', [body], { emoji: emojis.icon('Star') });
 
 function createCards({ db, permissions, guildConfig, network }) {
   const q = {
@@ -97,14 +98,14 @@ function createCards({ db, permissions, guildConfig, network }) {
   async function vote(message, args, value, prefix) {
     const word = value === 1 ? 'like' : 'dislike';
     const user = await resolve(message, args);
-    if (!user) return message.reply(reply('Rep', `I cannot find that user. Use \`${prefix}${word} @user\`, their ID or username.`));
-    if (user.id === message.author.id) return message.reply(reply('Rep', `You cannot ${word} yourself.`));
-    if (user.bot) return message.reply(reply('Rep', 'Bots do not have user cards.'));
+    if (!user) return message.reply(reputation(`I cannot find that user. Use \`${prefix}${word} @user\`, their ID or username.`));
+    if (user.id === message.author.id) return message.reply(reputation(`You cannot ${word} yourself.`));
+    if (user.bot) return message.reply(reputation('Bots do not have user cards.'));
     const old = q.vote.get(message.guildId, user.id, message.author.id)?.value;
-    if (old === value) return message.reply(reply('Rep', `You already ${word}d <@${user.id}>.`));
+    if (old === value) return message.reply(reputation(`You already ${word}d <@${user.id}>.`));
     q.setVote.run(message.guildId, user.id, message.author.id, value, Date.now());
     const { likes, dislikes } = q.tally.get(message.guildId, user.id);
-    return message.reply(reply('Rep', `${old ? 'Changed your vote: you now' : 'You'} ${word}d <@${user.id}>.\n${emojis.icon('Like')} ${likes} · ${emojis.icon('Dislike')} ${dislikes}`));
+    return message.reply(reputation(`${old ? 'Changed your vote: you now' : 'You'} ${word}d <@${user.id}>.\n\u200b\n${emojis.icon('Like')} ${likes} · ${emojis.icon('Dislike')} ${dislikes}`));
   }
 
   async function lookup(message, args, prefix, name, build) {

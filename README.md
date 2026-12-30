@@ -62,7 +62,7 @@ approximate. Solana is limited to the newest 200 transactions. USDT/USDC on BNB 
 native BNB, Hyperliquid, Zcash and Sui have no totals.
 
 ## Coin emojis
-Artwork in `assets/emojis` (coins, plus/minus, like/dislike) is uploaded to the application as `os_<name>` and
+Artwork in `assets/emojis` (coins, plus/minus, like/dislike, reputation star) is uploaded to the application as `os_<name>` and
 takes priority. For the other coins:
 On startup the bot uses emojis named after each coin (`Litecoin`, `Sol`, `Tether`, `BnB`, `UsdC`, …). Missing ones are
 downloaded from CoinGecko and uploaded to the application automatically. Memecoins are not supported.
