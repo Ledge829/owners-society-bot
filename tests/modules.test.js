@@ -368,7 +368,7 @@ test('brand settings persist and coin emojis resolve by name', () => {
   assert.equal(png.subarray(1, 4).toString(), 'PNG');
 });
 
-test('guides: separate free and premium panels, paid ticket, grant and revoke', async () => {
+test('guides: separate free and premium panels, grant and revoke without channel changes', async () => {
   const w = world();
   const run = createInteractionHandler(w.services);
   const roles = new Set();
@@ -405,7 +405,7 @@ test('guides: separate free and premium panels, paid ticket, grant and revoke', 
 
   assert.match(await step('u', command('guide', 'panel')), /Only the owner/);
   await step('boss', command('guide', 'panel'));
-  assert.match(text(w.sent.at(-1)), /Get Premium/);
+  assert.doesNotMatch(text(w.sent.at(-1)), /Get Premium|g:buy/);
   assert.match(text(w.sent.at(-1)), /Building Your Own Ocm/);
   assert.deepEqual(w.services.guides.list('g', 'free').map((g) => g.name), ['Growing Network?', 'Building Repute']);
   const [secret] = w.services.guides.list('g', 'premium');
@@ -418,34 +418,20 @@ test('guides: separate free and premium panels, paid ticket, grant and revoke', 
   assert.match(await step('u', button(`g:read:${secret.id}:0`)), /needs premium/);
   assert.match(await step('u', submit('gm:guide:1', 'hacked')), /Only the owner/);
 
-  assert.match(await step('u', button('g:buy')), /Ticket created/);
-  assert.ok(created[0].permissionOverwrites.some((o) => o.id === 'boss'));
-  assert.match(await step('u', button('g:buy')), /already have a ticket/);
+  assert.match(await step('u', button('g:buy')), /no longer opened/); // old panels
+  assert.equal(created.length, 0);
   assert.match(await step('u', command('premium', 'grant')), /Only the owner/);
   assert.match(await step('boss', command('premium', 'grant')), /setup/);
   await step('boss', command('premium', 'setup'));
-  assert.deepEqual(perms, [['bot', true], ['vip', true], ['g', false]]);
+  assert.deepEqual(perms, []);
   await step('boss', command('premium', 'grant'));
   assert.ok(roles.has('vip'));
   assert.match(await step('u', pick(String(secret.id))), /secret words/);
-  assert.match(await step('u', button('g:buy')), /already have premium/);
   await step('boss', command('guide', 'panel', { version: 'premium' }));
   assert.match(text(w.sent.at(-1)), /Browse Premium Guides/);
   await step('boss', command('premium', 'revoke'));
   assert.ok(!roles.has('vip'));
   assert.match(await step('u', pick(String(secret.id))), /needs premium/);
-
-  assert.match(await step('x', button('g:close', { channelId: 't1' })), /Only the buyer/);
-  await step('u', button('g:confirmclose', { channelId: 't1' }));
-  assert.ok(deleted);
-
-  // The owner buying must not be pinged twice: Discord rejects the whole message.
-  let pinged;
-  room.send = async (p) => { if (p.content) pinged = p.allowedMentions.users; };
-  guild.channels.create = async () => ({ ...room, id: 't2' });
-  assert.match(await step('boss', button('g:buy')), /Ticket created/);
-  assert.deepEqual(pinged, ['boss', 'dev']);
-  assert.equal(created[0].name, 'premium-1');
 
   await step('boss', submit('gm:guide:1', 'word '.repeat(900)));
   assert.match(await step('u', pick('1')), /Next \(1\/2\)/);

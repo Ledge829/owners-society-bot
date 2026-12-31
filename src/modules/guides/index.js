@@ -19,7 +19,7 @@ const INTROS = {
     'Running a server is more than making channels and waiting for people to show up. These guides are written for **server owners** who want to grow with a plan instead of guessing.',
     '**What are they?**\nShort, focused write-ups from Owners Society. Each one covers a single topic, so you can go straight to the thing you are stuck on and skip the rest.',
     '**How to read them**\nPress **Browse Guides**, then pick a guide from the dropdown. It opens privately, so only you can see it. New guides show up in the same list as they are added.',
-    '**Want more?**\nThe **premium** guides are better, more detailed ones with their own private channel. Press **Get Premium** to open a ticket.',
+    '**Want more?**\nThe **premium** guides are better, more detailed ones with their own private channel. To get access, ask the owner or developer.',
   ].join('\n\n'),
   premium: [
     'Welcome to the **premium** side of the Owners Society guides. Thank you for supporting us.',
@@ -95,7 +95,7 @@ function createGuides({ db, permissions }) {
     }
     const buttons = premium
       ? [views.button('g:open:premium', 'Browse Premium Guides', ButtonStyle.Primary)]
-      : [views.button('g:open:free', 'Browse Guides', ButtonStyle.Primary), views.button('g:buy', 'Get Premium', ButtonStyle.Success)];
+      : [views.button('g:open:free', 'Browse Guides', ButtonStyle.Primary)];
     return views.card(premium ? 'Premium Owner Guides' : 'Owner Guides', blocks, { rows: [views.row(...buttons)] });
   }
 

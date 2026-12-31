@@ -6,7 +6,8 @@
 3. `cp .env.example .env` and fill it in
 4. Developer Portal → Bot: enable **Message Content** and **Server Members** intents
 5. Invite with scopes `bot` and `applications.commands`, with: View Channels, Send Messages, Attach Files,
-   Read Message History, Use External Emojis, Manage Messages, Manage Channels, Manage Roles, View Audit Log
+   Read Message History, Use External Emojis, Manage Messages, Manage Roles, View Audit Log
+   (add Manage Channels only if you use network verification tickets)
 6. Drag the bot's role **above** the network roles
 7. `npm start` (slash commands register themselves)
 
@@ -68,11 +69,12 @@ On startup the bot uses emojis named after each coin (`Litecoin`, `Sol`, `Tether
 downloaded from CoinGecko and uploaded to the application automatically. Memecoins are not supported.
 
 ## Owner guides and premium
-Two panels: free (**Browse Guides**, **Get Premium**) and premium (**Browse Premium Guides**).
+Two panels: free (**Browse Guides**) and premium (**Browse Premium Guides**).
 
-1. `/premium setup channel role` hides the channel from everyone except that role. The bot's role must be above it.
-2. `/guide panel version:free` in a public channel, and `/guide panel version:premium` for the premium channel.
-3. **Get Premium** opens a private ticket. Take payment there, then `/premium grant @user`. `/premium revoke` undoes it.
+1. Make the premium channel private yourself: everyone cannot view it, the premium role can.
+2. `/premium setup channel role` records them. The bot's role must be above the premium role.
+3. `/guide panel version:free` in a public channel, and `/guide panel version:premium` for the premium channel.
+4. Take payment however you like, then `/premium grant @user`. `/premium revoke` undoes it.
 
 `/guide add`, `content` (typed or from a .txt/.md file), `remove` and `intro` manage guides. The bot does not handle
 payments. Owner and developer only.
