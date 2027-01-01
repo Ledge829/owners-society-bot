@@ -752,10 +752,10 @@ test('giveaways and drops: requirements, one entry each, ending and rerolling', 
   await w.say('a', 'too fast to count');
   assert.match(await step('a', press(1)), /You have \*\*1\*\*/);
   w.db.prepare('UPDATE message_counts SET count = 2').run();
-  assert.match(await step('a', press(1)), /You are in/);
+  assert.match(await step('a', press(1)), /Entries:\*\* 1.*You are in/s);
   assert.match(await step('a', press(1)), /already entered/);
   w.db.prepare("INSERT INTO message_counts VALUES ('g', 'b', 5, 0)").run();
-  assert.match(await step('b', press(1)), /You are in/);
+  assert.match(await step('b', press(1)), /Entries:\*\* 2.*You are in/s);
 
   assert.match(await step('boss', command('gw', 'reroll', { giveaway: '1' })), /still running/);
   await step('boss', command('gw', 'end', { giveaway: '1' }));

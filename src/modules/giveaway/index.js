@@ -61,11 +61,12 @@ function createGiveaways({ db, permissions }) {
       drop ? '**Drop:** first to claim wins' : `**${result ? 'Ended' : 'Ends'}:** <t:${Math.floor((result ? g.ended_at : g.ends_at) / 1000)}:R>`,
       `**Hosted by:** <@${g.host_id}>`,
     ];
+    if (!drop) facts.push(`**Entries:** ${q.entries.all(g.id).length}`);
     if (needs.length) facts.push(`**Required:** ${needs.join(' and ')}`);
     const blocks = [`### ${g.prize}\n${facts.join('\n')}`];
     if (result) {
       blocks.push(result.winners.length
-        ? `**Won by:** ${mentions(result.winners)}${drop ? '' : `\n-# ${result.entries} entered`}`
+        ? `**Won by:** ${mentions(result.winners)}`
         : 'Nobody who qualified entered, so there is no winner.');
     }
     const label = result ? 'Ended' : drop ? 'Claim' : 'Enter';
@@ -108,7 +109,7 @@ function createGiveaways({ db, permissions }) {
       const winners = g.kind === 'drop' ? entries : await draw(channel.guild, g, entries);
       q.setWinners.run(JSON.stringify(winners), g.id);
       const message = await channel.messages.fetch(g.message_id).catch(() => null);
-      const { flags, ...edit } = card(g, { winners, entries: entries.length });
+      const { flags, ...edit } = card(g, { winners });
       await message?.edit({ ...edit, flags: MessageFlags.IsComponentsV2 });
       await announce(channel, g, winners);
     } catch (error) {
@@ -192,7 +193,11 @@ function createGiveaways({ db, permissions }) {
     if (!Number(q.enter.run(g.id, i.user.id).changes)) {
       return i.reply(note(g.kind === 'drop' ? 'You already claimed this drop.' : 'You are already entered.'));
     }
-    if (g.kind !== 'drop') return i.reply(note(`You are in for **${g.prize}**. Good luck!`));
+    if (g.kind !== 'drop') {
+      // Redraws the giveaway with the new entry count, then confirms privately.
+      await i.update({ ...card(g), flags: MessageFlags.IsComponentsV2 });
+      return i.followUp(note(`You are in for **${g.prize}**. Good luck!`));
+    }
     const full = q.entries.all(g.id).length >= g.winners;
     // Close it before the first await so nobody else gets in.
     const ending = full ? finish(i.client, g) : null;
