@@ -120,13 +120,16 @@ const entryOptions = (s) => s
   .addChannelOption(channelOption);
 const pastOption = (o) => o.setName('giveaway').setDescription('Which one').setRequired(true).setAutocomplete(true);
 
-const gw = base('gw', 'Giveaways (staff)');
+const gw = base('gw', 'Giveaways (event hosts)');
 sub(gw, 'start', 'Start a giveaway', (s) => entryOptions(s.addStringOption(prizeOption).addStringOption(
   (o) => o.setName('duration').setDescription('Like 10m, 2h or 1d12h').setRequired(true).setMaxLength(20))));
 sub(gw, 'end', 'End a giveaway or drop now', (s) => s.addStringOption(pastOption));
 sub(gw, 'reroll', 'Draw new winners for an ended giveaway', (s) => s.addStringOption(pastOption));
 
-const drop = entryOptions(base('drop', 'Drop a prize: first to claim wins (staff)').addStringOption(prizeOption));
+sub(gw, 'hostrole', 'Set the event host role (owner or developer)', (s) => s.addRoleOption(
+  (o) => o.setName('role').setDescription('Event host role').setRequired(true)));
+
+const drop = entryOptions(base('drop', 'Drop a prize: first to claim wins (event hosts)').addStringOption(prizeOption));
 
 module.exports = [gw, drop, prefix, staffrole, settings, automod, thresholds, ticketpanel, userservers, brandCommand, guide, premium, title, scam, network]
   .map((command) => command.toJSON());

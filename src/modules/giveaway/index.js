@@ -38,8 +38,18 @@ function createGiveaways({ db, permissions }) {
     claimEnd: db.prepare('UPDATE giveaways SET ended_at = ? WHERE id = ? AND ended_at IS NULL'),
     setWinners: db.prepare('UPDATE giveaways SET winner_ids = ? WHERE id = ?'),
     enter: db.prepare('INSERT OR IGNORE INTO giveaway_entries (giveaway_id, user_id) VALUES (?, ?)'),
+    hostRole: db.prepare('SELECT host_role_id FROM giveaway_settings WHERE guild_id = ?'),
+    setHostRole: db.prepare(`INSERT INTO giveaway_settings (guild_id, host_role_id) VALUES (?, ?)
+      ON CONFLICT (guild_id) DO UPDATE SET host_role_id = excluded.host_role_id`),
     entries: db.prepare('SELECT user_id FROM giveaway_entries WHERE giveaway_id = ? ORDER BY rowid'),
   };
+
+  /** The owner, the developer, and members with the event host role. */
+  function canHost(i) {
+    if (permissions.isAdmin(i.guild, i.user.id)) return true;
+    const role = q.hostRole.get(i.guildId)?.host_role_id;
+    return Boolean(role && i.member?.roles?.cache?.has(role));
+  }
 
   function card(g, result = null) {
     const drop = g.kind === 'drop';
@@ -146,10 +156,14 @@ function createGiveaways({ db, permissions }) {
   }
 
   async function command(i) {
-    const { guild, user, member } = i;
-    if (!permissions.isAdmin(guild, user.id) && !permissions.isStaff(guild, member)) {
-      return i.reply(note('Only staff can run giveaways and drops.'));
+    if (i.commandName === 'gw' && i.options.getSubcommand() === 'hostrole') {
+      if (!permissions.isAdmin(i.guild, i.user.id)) return i.reply(note('Only the owner or developer can set the event host role.'));
+      const role = i.options.getRole('role', true);
+      if (role.id === i.guildId) return i.reply(note('Pick a real role, not everyone.'));
+      q.setHostRole.run(i.guildId, role.id);
+      return i.reply(note(`<@&${role.id}> can now host giveaways and drops.`));
     }
+    if (!canHost(i)) return i.reply(note('Only the owner, developer or an event host can run giveaways and drops.'));
     await i.deferReply({ flags: MessageFlags.Ephemeral });
     let result;
     if (i.commandName === 'drop') result = await start(i, 'drop');
@@ -194,7 +208,7 @@ function createGiveaways({ db, permissions }) {
       q.count.run(message.guildId, message.author.id, Date.now());
     },
     autocomplete(i) {
-      if (!permissions.isAdmin(i.guild, i.user.id) && !permissions.isStaff(i.guild, i.member)) return i.respond([]);
+      if (!canHost(i)) return i.respond([]);
       const typed = i.options.getFocused().toLowerCase();
       return i.respond(q.recent.all(i.guildId)
         .map((g) => ({ name: `#${g.id} ${g.kind === 'drop' ? 'Drop' : 'Giveaway'} · ${g.ended_at ? 'ended' : 'running'} · ${g.prize}`.slice(0, 100), value: String(g.id) }))

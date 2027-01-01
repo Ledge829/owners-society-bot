@@ -69,7 +69,7 @@ On startup the bot uses emojis named after each coin (`Litecoin`, `Sol`, `Tether
 downloaded from CoinGecko and uploaded to the application automatically. Memecoins are not supported.
 
 ## Giveaways and drops
-Staff, the owner and the developer only.
+Only the owner, the developer and the event host role. `/gw hostrole role` sets that role (owner or developer).
 - `/gw start prize duration [winners] [messages] [role] [channel]`, then `/gw end` or `/gw reroll`.
 - `/drop prize [winners] [messages] [role] [channel]`: the first to press **Claim** wins.
 

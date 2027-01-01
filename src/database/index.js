@@ -124,6 +124,8 @@ const MIGRATIONS = [
      role_id TEXT, host_id TEXT NOT NULL, created_at INTEGER NOT NULL, ended_at INTEGER, winner_ids TEXT);
    CREATE TABLE giveaway_entries (
      giveaway_id INTEGER NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (giveaway_id, user_id));`,
+
+  `CREATE TABLE giveaway_settings (guild_id TEXT PRIMARY KEY, host_role_id TEXT NOT NULL);`,
 ];
 
 function transaction(db, work) {

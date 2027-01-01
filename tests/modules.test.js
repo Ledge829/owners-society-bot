@@ -737,7 +737,12 @@ test('giveaways and drops: requirements, one entry each, ending and rerolling', 
   });
   const press = (id) => ({ customId: `gw:enter:${id}`, isButton: () => true });
 
-  assert.match(await step('a', command('gw', 'start', { prize: 'Nitro', duration: '1h' })), /Only staff/);
+  assert.match(await step('a', command('gw', 'start', { prize: 'Nitro', duration: '1h' })), /event host/);
+  w.services.guildConfig.setStaffRole('g', 'mod', 'boss');
+  assert.match(await step('s', command('drop', null, { prize: 'x' }), ['mod']), /event host/); // staff alone cannot
+  assert.match(await step('s', command('gw', 'hostrole', { role: 'host' }), ['mod']), /owner or developer/);
+  await step('boss', command('gw', 'hostrole', { role: 'host' }));
+  assert.match(await step('h', command('gw', 'start', { prize: 'x', duration: 'soon' }), ['host']), /duration like/);
   assert.match(await step('boss', command('gw', 'start', { prize: 'Nitro', duration: 'soon' })), /duration like/);
   assert.match(await step('boss', command('gw', 'start', { prize: 'Nitro', duration: '1h', messages: 2, role: 'vip' })), /posted/);
 
