@@ -106,7 +106,7 @@ function world() {
   return { db, services, say, click, sent, dms, roleAdds, rendered, invites, client };
 }
 
-test('command definitions build', () => assert.equal(commands.length, 13));
+test('command definitions build', () => assert.equal(commands.length, 15));
 
 test('automod deletes whole words only and respects bypasses', async () => {
   const w = world();
@@ -625,7 +625,7 @@ test('the logo uses the application copy of the emoji', async () => {
   const made = [];
   const client = { application: { emojis: { create: async ({ name }) => { made.push(name); return { id: '42' }; } } } };
   await emojis.copyMarks(client, [{ name: 'Forward', id: '7' }], async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) }));
-  assert.deepEqual(made, ['Ocm', 'Paragon']);
+  assert.deepEqual(made, ['Giveaways', 'Ocm', 'Paragon']);
   assert.equal(emojis.mark('Ocm'), '<:Ocm:42>');
   assert.match(text(require('../src/utils/ui').panel('t', 'b')), /<:Ocm:42>/);
 });
@@ -684,4 +684,96 @@ test('bundled artwork is uploaded once, overrides other coin emojis and replaces
   assert.ok(!made.includes('os_Like'));
   assert.equal(emojis.icon('Like'), '<:os_Like:9>');
   assert.equal(emojis.tag('LTC'), '<:os_Litecoin:5> ');
+});
+
+test('custom emojis in title names are copied and shown whole', async () => {
+  const emojis = require('../src/utils/emojis');
+  const made = [];
+  const client = { application: { emojis: {
+    fetch: async () => new Map(),
+    create: async ({ name }) => { made.push(name); return { id: '999999999999999999', name }; },
+  } } };
+  const download = async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) });
+  const out = await emojis.adopt(client, '<a:crown:123456789012345678> King', download);
+  assert.equal(out, '<a:crown_345678:999999999999999999> King');
+  assert.equal(made.length, 1);
+
+  const w = world();
+  const id = w.db.prepare("INSERT INTO titles (guild_id, name) VALUES ('g', ?)").run('<:my_crown:123456789012345678> The *King*').lastInsertRowid;
+  w.db.prepare("INSERT INTO user_titles VALUES ('g', 'u', ?, 'boss', 0)").run(id);
+  const card = text(w.services.cards.profileCard('g', { id: 'u', username: 'u', displayAvatarURL: () => 'a' }));
+  assert.ok(card.includes('<:my_crown:123456789012345678> The \\\\*King\\\\*'), card);
+});
+
+test('giveaways and drops: requirements, one entry each, ending and rerolling', async () => {
+  const w = world();
+  const { giveaways } = w.services;
+  const posted = [];
+  const chat = [];
+  const roles = { a: ['vip'], b: ['vip'], c: [] };
+  const guild = {
+    id: 'g', ownerId: 'boss',
+    members: { fetch: async (id) => ({ roles: { cache: new Set(roles[id] ?? []) } }) },
+  };
+  const channel = {
+    guild,
+    send: async (p) => { (p.content ? chat : posted).push(p); return { id: 'm1' }; },
+    messages: { fetch: async () => ({ edit: async (p) => posted.push(p) }) },
+  };
+  guild.channels = { fetch: async () => channel };
+  const client = { channels: { fetch: async () => channel } };
+  const run = createInteractionHandler(w.services);
+  const step = async (user, extra, held = roles[user] ?? []) => {
+    const x = interaction({
+      guildId: 'g', guild, client, channelId: 'c', user: { id: user }, member: { roles: { cache: new Set(held) } }, ...extra,
+    });
+    await run(x.i);
+    return text(x.out);
+  };
+  const command = (commandName, sub, values = {}) => ({
+    commandName, isChatInputCommand: () => true,
+    options: { getSubcommand: () => sub, getString: (k) => values[k] ?? null, getInteger: (k) => values[k] ?? null,
+      getRole: () => (values.role ? { id: values.role } : null), getChannel: () => null },
+  });
+  const press = (id) => ({ customId: `gw:enter:${id}`, isButton: () => true });
+
+  assert.match(await step('a', command('gw', 'start', { prize: 'Nitro', duration: '1h' })), /Only staff/);
+  assert.match(await step('boss', command('gw', 'start', { prize: 'Nitro', duration: 'soon' })), /duration like/);
+  assert.match(await step('boss', command('gw', 'start', { prize: 'Nitro', duration: '1h', messages: 2, role: 'vip' })), /posted/);
+
+  assert.match(await step('c', press(1)), /need the <@&vip> role/);
+  assert.match(await step('a', press(1)), /You have \*\*0\*\*/);
+  await w.say('a', 'one');
+  await w.say('a', 'too fast to count');
+  assert.match(await step('a', press(1)), /You have \*\*1\*\*/);
+  w.db.prepare('UPDATE message_counts SET count = 2').run();
+  assert.match(await step('a', press(1)), /You are in/);
+  assert.match(await step('a', press(1)), /already entered/);
+  w.db.prepare("INSERT INTO message_counts VALUES ('g', 'b', 5, 0)").run();
+  assert.match(await step('b', press(1)), /You are in/);
+
+  assert.match(await step('boss', command('gw', 'reroll', { giveaway: '1' })), /still running/);
+  await step('boss', command('gw', 'end', { giveaway: '1' }));
+  assert.equal(chat.length, 1);
+  const first = chat[0].allowedMentions.users;
+  assert.equal(first.length, 1);
+  assert.match(await step('a', press(1)), /has ended/);
+  assert.match(await step('boss', command('gw', 'end', { giveaway: '1' })), /already ended/);
+  await step('boss', command('gw', 'reroll', { giveaway: '1' }));
+  assert.notEqual(chat[1].allowedMentions.users[0], first[0]);
+  assert.match(await step('boss', command('gw', 'reroll', { giveaway: '1' })), /Nobody else/);
+
+  assert.match(await step('boss', command('drop', null, { prize: 'Role', winners: 2 })), /Drop \*\*#2\*\* posted/);
+  assert.match(await step('a', press(2)), /claimed/);
+  assert.match(await step('a', press(2)), /already claimed/);
+  await Promise.all([step('b', press(2)), step('c', press(2))]);
+  assert.deepEqual(chat.at(-1).allowedMentions.users, ['a', 'b']);
+  assert.match(await step('c', press(2)), /been claimed/);
+
+  // The timer ends overdue giveaways.
+  await step('boss', command('gw', 'start', { prize: 'Timed', duration: '10s' }));
+  await step('c', press(3));
+  w.db.prepare('UPDATE giveaways SET ends_at = 1 WHERE id = 3').run();
+  await giveaways.endDue(client);
+  assert.deepEqual(chat.at(-1).allowedMentions.users, ['c']);
 });

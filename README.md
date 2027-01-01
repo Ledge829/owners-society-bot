@@ -68,6 +68,13 @@ takes priority. For the other coins:
 On startup the bot uses emojis named after each coin (`Litecoin`, `Sol`, `Tether`, `BnB`, `UsdC`, …). Missing ones are
 downloaded from CoinGecko and uploaded to the application automatically. Memecoins are not supported.
 
+## Giveaways and drops
+Staff, the owner and the developer only.
+- `/gw start prize duration [winners] [messages] [role] [channel]`, then `/gw end` or `/gw reroll`.
+- `/drop prize [winners] [messages] [role] [channel]`: the first to press **Claim** wins.
+
+`messages` counts messages since giveaways were added, at most one per member every 5 seconds.
+
 ## Owner guides and premium
 Two panels: free (**Browse Guides**) and premium (**Browse Premium Guides**).
 

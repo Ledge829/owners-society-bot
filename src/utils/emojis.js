@@ -12,7 +12,7 @@ const COINS = {
 };
 // The bot's own marks. External emojis show as ":Name:" where members cannot use them,
 // so the bot keeps a copy on its application.
-const MARKS = { Ocm: '1563423570174935081', Paragon: '1558490879696830514', Forward: '1559211824434388992' };
+const MARKS = { Giveaways: '1572859966140715118',  Ocm: '1563423570174935081', Paragon: '1558490879696830514', Forward: '1559211824434388992' };
 const own = new Map();
 
 async function copyMarks(client, existing, fetchImpl = fetch) {
@@ -30,6 +30,36 @@ async function copyMarks(client, existing, fetchImpl = fetch) {
 }
 
 const mark = (name) => own.get(name) ?? `<:${name}:${MARKS[name]}>`;
+
+// Custom emojis typed into names, such as "<:crown:123>".
+const CUSTOM = /<(a?):(\w{2,32}):(\d{15,22})>/g;
+
+/**
+ * Copies any custom emojis in the text to the application, so they show wherever the bot posts,
+ * and returns the text pointing at the copies. An emoji that cannot be copied is left as it was.
+ */
+async function adopt(client, text, fetchImpl = fetch) {
+  const used = [...text.matchAll(CUSTOM)];
+  if (!used.length) return text;
+  const have = [...((await client.application.emojis.fetch().catch(() => null))?.values() ?? [])];
+  let result = text;
+  for (const [token, animated, name, id] of used) {
+    if (have.some((e) => e.id === id)) continue;
+    const copy = `${name.slice(0, 20)}_${id.slice(-6)}`;
+    try {
+      let emoji = have.find((e) => e.name === copy);
+      if (!emoji) {
+        const url = `https://cdn.discordapp.com/emojis/${id}.${animated ? 'gif' : 'png'}?size=128`;
+        emoji = await client.application.emojis.create({ attachment: await download(url, fetchImpl), name: copy });
+        have.push(emoji);
+      }
+      result = result.replaceAll(token, `<${animated}:${copy}:${emoji.id}>`);
+    } catch (error) {
+      console.warn(`Emoji ${name} failed: ${error.message}`);
+    }
+  }
+  return result;
+}
 
 // The server's own artwork, shipped in assets/emojis and uploaded to the application as "os_<name>".
 // It takes priority over any other emoji of the same coin.
@@ -124,4 +154,4 @@ const tag = (asset) => {
   return e ? `${format(e)} ` : '';
 };
 
-module.exports = { icon, uploadArt, mark, copyMarks, load, upload, register, missing, coin, tag };
+module.exports = { CUSTOM, adopt, icon, uploadArt, mark, copyMarks, load, upload, register, missing, coin, tag };

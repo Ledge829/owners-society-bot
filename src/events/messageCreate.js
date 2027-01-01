@@ -2,10 +2,11 @@
 
 const { parsePrefixCommand } = require('../services/prefixRouter');
 
-function createMessageHandler({ config, guildConfig, snipeEvents, snipeCommands, tickets, quoteCommand, afk, cards }) {
+function createMessageHandler({ config, guildConfig, snipeEvents, snipeCommands, tickets, quoteCommand, afk, cards, giveaways }) {
   return async function onMessage(message) {
     if (message.author.bot || message.system || message.guildId !== config.guildId) return;
     if (await snipeEvents.onCreate(message)) return; // removed by automod
+    giveaways.count(message);
 
     const { prefix } = guildConfig.get(message.guildId);
     const command = parsePrefixCommand(message.content, prefix);

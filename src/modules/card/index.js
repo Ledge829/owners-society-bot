@@ -11,6 +11,12 @@ const { EMOJI } = require('../../utils/ui');
 const MAX_TITLES = 25;
 
 const note = (body, options = {}) => views.card('Owners Society', [body], { ephemeral: true, ...options });
+/** A title name ready to show: markdown is escaped, custom emojis are kept whole. */
+const titleText = (name) => name.split(/(<a?:\w{2,32}:\d{15,22}>)/)
+  .map((part, index) => (index % 2 ? part : part.replace(/([*_~`|\\<>@#[\]()])/g, '\\$1'))).join('');
+/** For places that cannot draw emojis, such as the autocomplete list. */
+const titleLabel = (name) => name.replace(emojis.CUSTOM, '').trim() || name.replace(emojis.CUSTOM, '$2');
+
 const reply = (title, body) => views.card(title, [body]);
 const reputation = (body) => views.card('Reputation', [body], { emoji: emojis.icon('Star') });
 
@@ -23,6 +29,7 @@ function createCards({ db, permissions, guildConfig, network }) {
       FROM votes WHERE guild_id = ? AND target_id = ?`),
     titles: db.prepare('SELECT * FROM titles WHERE guild_id = ? ORDER BY name'),
     title: db.prepare('SELECT * FROM titles WHERE guild_id = ? AND id = ?'),
+    renameTitle: db.prepare('UPDATE titles SET name = ? WHERE id = ?'),
     addTitle: db.prepare('INSERT OR IGNORE INTO titles (guild_id, name) VALUES (?, ?)'),
     dropTitle: db.prepare('DELETE FROM titles WHERE id = ?'),
     dropTitleUsers: db.prepare('DELETE FROM user_titles WHERE title_id = ?'),
@@ -62,7 +69,7 @@ function createCards({ db, permissions, guildConfig, network }) {
 
   function profileCard(guildId, user) {
     const { likes, dislikes } = q.tally.get(guildId, user.id);
-    const titles = q.userTitles.all(guildId, user.id).map((t) => `${EMOJI.forward} **${views.safe(t.name)}**`);
+    const titles = q.userTitles.all(guildId, user.id).map((t) => `${EMOJI.forward} **${titleText(t.name)}**`);
     const reports = q.scams.all(guildId, user.id).length;
     const blocks = [
       `\`${user.id}\`\n\n${emojis.icon('Like')} **${likes}** likes · ${emojis.icon('Dislike')} **${dislikes}** dislikes`,
@@ -115,29 +122,31 @@ function createCards({ db, permissions, guildConfig, network }) {
   }
 
   const titleCommands = {
-    create(i) {
-      const name = i.options.getString('name', true).trim();
+    async create(i) {
+      let name = i.options.getString('name', true).trim();
       if (!name) return note('Give the title a name.');
       if (q.titles.all(i.guildId).length >= MAX_TITLES) return note(`${MAX_TITLES} titles at most.`);
       if (q.titles.all(i.guildId).some((t) => t.name.toLowerCase() === name.toLowerCase())) return note('That title already exists.');
+      name = await emojis.adopt(i.client, name);
+      if (q.titles.all(i.guildId).some((t) => t.name.toLowerCase() === name.toLowerCase())) return note('That title already exists.');
       q.addTitle.run(i.guildId, name);
-      return note(`Created the title **${views.safe(name)}**. Staff can give it with \`/title give\`.`);
+      return note(`Created the title **${titleText(name)}**. Staff can give it with \`/title give\`.`);
     },
     delete(i, title) {
       q.dropTitleUsers.run(title.id);
       q.dropTitle.run(title.id);
-      return note(`Deleted **${views.safe(title.name)}** and removed it from everyone.`);
+      return note(`Deleted **${titleText(title.name)}** and removed it from everyone.`);
     },
     give(i, title) {
       const user = i.options.getUser('user', true);
       if (user.bot) return note('Choose a person, not a bot.');
       const added = Number(q.give.run(i.guildId, user.id, title.id, i.user.id, Date.now()).changes);
-      return note(added ? `Gave **${views.safe(title.name)}** to <@${user.id}>.` : 'They already have that title.');
+      return note(added ? `Gave **${titleText(title.name)}** to <@${user.id}>.` : 'They already have that title.');
     },
     take(i, title) {
       const user = i.options.getUser('user', true);
       const removed = Number(q.take.run(i.guildId, user.id, title.id).changes);
-      return note(removed ? `Removed **${views.safe(title.name)}** from <@${user.id}>.` : 'They do not have that title.');
+      return note(removed ? `Removed **${titleText(title.name)}** from <@${user.id}>.` : 'They do not have that title.');
     },
   };
 
@@ -153,8 +162,16 @@ function createCards({ db, permissions, guildConfig, network }) {
     );
   }
 
+  /** Titles made before emojis were copied get their copies at startup. */
+  async function adoptTitles(client, guildId) {
+    for (const t of q.titles.all(guildId)) {
+      const name = await emojis.adopt(client, t.name);
+      if (name !== t.name) q.renameTitle.run(name, t.id);
+    }
+  }
+
   return {
-    profileCard, checkCard, resolve,
+    profileCard, checkCard, resolve, adoptTitles,
     /** Prefix commands. Returns false when the name is not one of ours. */
     async prefix(message, name, args, prefix) {
       if (name === 'like') await vote(message, args, 1, prefix);
@@ -169,7 +186,12 @@ function createCards({ db, permissions, guildConfig, network }) {
       const sub = i.options.getSubcommand();
       if ((sub === 'create' || sub === 'delete') && !isAdmin(i)) return i.reply(note('Only the owner or developer can create or delete titles.'));
       if (!isStaff(i)) return i.reply(note('Only staff can give out titles.'));
-      if (sub === 'create') return i.reply(titleCommands.create(i));
+      if (sub === 'create') {
+        // Copying an emoji can take longer than Discord waits for a reply.
+        return i.deferReply({ flags: 64 })
+          .then(() => titleCommands.create(i))
+          .then((result) => i.editReply({ ...result, flags: 32768 }));
+      }
       const title = q.title.get(i.guildId, Number(i.options.getString('title', true)));
       return i.reply(title ? titleCommands[sub](i, title) : note('Pick a title from the list.'));
     },
@@ -203,8 +225,8 @@ function createCards({ db, permissions, guildConfig, network }) {
     autocomplete(i) {
       if (!isStaff(i)) return i.respond([]);
       const typed = i.options.getFocused().toLowerCase();
-      return i.respond(q.titles.all(i.guildId).filter((t) => t.name.toLowerCase().includes(typed))
-        .slice(0, 25).map((t) => ({ name: t.name, value: String(t.id) })));
+      return i.respond(q.titles.all(i.guildId).filter((t) => titleLabel(t.name).toLowerCase().includes(typed))
+        .slice(0, 25).map((t) => ({ name: titleLabel(t.name), value: String(t.id) })));
     },
 
     async button(i, [userId, page]) {

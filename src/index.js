@@ -16,7 +16,7 @@ loadEnvFile();
 const config = readConfig();
 const db = openDatabase(config.databasePath);
 const services = createServices(config, db, { render: renderQuote });
-const { snipe, snipeEvents, tickets, checkInvites } = services;
+const { snipe, snipeEvents, tickets, checkInvites, giveaways, cards } = services;
 
 const client = new Client({
   intents: [
@@ -64,6 +64,8 @@ client.once(Events.ClientReady, (ready) => {
   timers.push(setInterval(safely(() => emojis.uploadArt(ready)), 60 * 60_000));
   timers.push(setInterval(safely(() => emojis.upload(ready)), 60 * 60_000));
   every(30_000, () => tickets.closeDue(ready));
+  every(10_000, () => giveaways.endDue(ready));
+  safely(() => cards.adoptTitles(ready, config.guildId))();
   every(60 * 60_000, () => snipe.purge());
   every(60 * 60_000, () => checkInvites(ready));
 });

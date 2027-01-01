@@ -102,7 +102,7 @@ const title = base('title', 'Titles on user cards');
 const titleOption = (o) => o.setName('title').setDescription('Which title').setRequired(true).setAutocomplete(true);
 const memberOption = (o) => o.setName('user').setDescription('Member').setRequired(true);
 sub(title, 'create', 'Create a title (owner or developer)', (s) => s.addStringOption(
-  (o) => o.setName('name').setDescription('Title name').setRequired(true).setMaxLength(50)));
+  (o) => o.setName('name').setDescription('Title name (custom emojis work)').setRequired(true).setMaxLength(100)));
 sub(title, 'delete', 'Delete a title (owner or developer)', (s) => s.addStringOption(titleOption));
 sub(title, 'give', 'Staff: give a title', (s) => s.addUserOption(memberOption).addStringOption(titleOption));
 sub(title, 'take', 'Staff: take a title away', (s) => s.addUserOption(memberOption).addStringOption(titleOption));
@@ -112,5 +112,21 @@ sub(scam, 'add', 'Staff: record a verified scam', (s) => s.addUserOption(memberO
 sub(scam, 'remove', 'Remove a report (owner or developer)', (s) => s.addIntegerOption(
   (o) => o.setName('report').setDescription('Report number').setRequired(true).setMinValue(1)));
 
-module.exports = [prefix, staffrole, settings, automod, thresholds, ticketpanel, userservers, brandCommand, guide, premium, title, scam, network]
+const prizeOption = (o) => o.setName('prize').setDescription('What they win').setRequired(true).setMaxLength(200);
+const entryOptions = (s) => s
+  .addIntegerOption((o) => o.setName('winners').setDescription('How many win (default 1)').setMinValue(1).setMaxValue(20))
+  .addIntegerOption((o) => o.setName('messages').setDescription('Messages needed to enter').setMinValue(1))
+  .addRoleOption((o) => o.setName('role').setDescription('Role needed to enter'))
+  .addChannelOption(channelOption);
+const pastOption = (o) => o.setName('giveaway').setDescription('Which one').setRequired(true).setAutocomplete(true);
+
+const gw = base('gw', 'Giveaways (staff)');
+sub(gw, 'start', 'Start a giveaway', (s) => entryOptions(s.addStringOption(prizeOption).addStringOption(
+  (o) => o.setName('duration').setDescription('Like 10m, 2h or 1d12h').setRequired(true).setMaxLength(20))));
+sub(gw, 'end', 'End a giveaway or drop now', (s) => s.addStringOption(pastOption));
+sub(gw, 'reroll', 'Draw new winners for an ended giveaway', (s) => s.addStringOption(pastOption));
+
+const drop = entryOptions(base('drop', 'Drop a prize: first to claim wins (staff)').addStringOption(prizeOption));
+
+module.exports = [gw, drop, prefix, staffrole, settings, automod, thresholds, ticketpanel, userservers, brandCommand, guide, premium, title, scam, network]
   .map((command) => command.toJSON());

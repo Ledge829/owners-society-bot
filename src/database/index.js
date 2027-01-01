@@ -114,6 +114,16 @@ const MIGRATIONS = [
    CREATE INDEX scams_user ON scams (guild_id, user_id);`,
 
   `ALTER TABLE brand ADD COLUMN line TEXT;`,
+
+  `CREATE TABLE message_counts (
+     guild_id TEXT NOT NULL, user_id TEXT NOT NULL, count INTEGER NOT NULL, last_at INTEGER NOT NULL,
+     PRIMARY KEY (guild_id, user_id));
+   CREATE TABLE giveaways (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT NOT NULL, channel_id TEXT NOT NULL, message_id TEXT,
+     kind TEXT NOT NULL, prize TEXT NOT NULL, winners INTEGER NOT NULL, ends_at INTEGER, min_messages INTEGER,
+     role_id TEXT, host_id TEXT NOT NULL, created_at INTEGER NOT NULL, ended_at INTEGER, winner_ids TEXT);
+   CREATE TABLE giveaway_entries (
+     giveaway_id INTEGER NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (giveaway_id, user_id));`,
 ];
 
 function transaction(db, work) {
