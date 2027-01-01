@@ -27,6 +27,9 @@ function createCards({ db, permissions, guildConfig, network }) {
       ON CONFLICT (guild_id, target_id, voter_id) DO UPDATE SET value = excluded.value, created_at = excluded.created_at`),
     tally: db.prepare(`SELECT COALESCE(SUM(value = 1), 0) AS likes, COALESCE(SUM(value = -1), 0) AS dislikes
       FROM votes WHERE guild_id = ? AND target_id = ?`),
+    vouch: db.prepare('INSERT OR IGNORE INTO vouches (guild_id, target_id, voucher_id, by_owner, created_at) VALUES (?, ?, ?, ?, ?)'),
+    unvouch: db.prepare('DELETE FROM vouches WHERE guild_id = ? AND target_id = ? AND voucher_id = ?'),
+    vouches: db.prepare('SELECT voucher_id, by_owner FROM vouches WHERE guild_id = ? AND target_id = ? ORDER BY created_at'),
     titles: db.prepare('SELECT * FROM titles WHERE guild_id = ? ORDER BY name'),
     title: db.prepare('SELECT * FROM titles WHERE guild_id = ? AND id = ?'),
     renameTitle: db.prepare('UPDATE titles SET name = ? WHERE id = ?'),
@@ -67,6 +70,35 @@ function createCards({ db, permissions, guildConfig, network }) {
     return record ? message.client.users.fetch(record.user_id).catch(() => null) : null;
   }
 
+  /** The server owner's vouch is listed apart from the staff ones. */
+  function vouchBlock(guildId, userId) {
+    const all = q.vouches.all(guildId, userId);
+    const staff = all.filter((v) => !v.by_owner).map((v) => `<@${v.voucher_id}>`);
+    const owner = all.length > staff.length;
+    const names = staff.length ? ` · ${staff.slice(0, 10).join(', ')}${staff.length > 10 ? ` and ${staff.length - 10} more` : ''}` : '';
+    return `### Vouches\n**Thunderbolt vouch:** ${owner ? '✅ Vouched' : 'None yet'}\n**Staff vouches:** ${staff.length}${names}`;
+  }
+
+  async function vouch(message, args, adding, prefix) {
+    const word = adding ? 'vouch' : 'unvouch';
+    const say = (body) => message.reply(reply('Vouch', body));
+    const { guild, author } = message;
+    const owner = permissions.isOwner(guild, author.id);
+    if (!owner && !permissions.isAdmin(guild, author.id) && !permissions.isStaff(guild, message.member)) {
+      return say('Only staff and Thunderbolt can vouch.');
+    }
+    const user = await resolve(message, args);
+    if (!user) return say(`I cannot find that user. Use \`${prefix}${word} @user\`, their ID or username.`);
+    if (user.id === author.id) return say('You cannot vouch for yourself.');
+    if (user.bot) return say('Bots do not have user cards.');
+    const changed = Number(adding
+      ? q.vouch.run(message.guildId, user.id, author.id, owner ? 1 : 0, Date.now()).changes
+      : q.unvouch.run(message.guildId, user.id, author.id).changes);
+    if (!changed) return say(adding ? `You already vouched for <@${user.id}>.` : `You have not vouched for <@${user.id}>.`);
+    network.audit(message.guildId, author.id, `card.${word}`, { user: user.id });
+    return say(adding ? `You vouched for <@${user.id}>.` : `You removed your vouch for <@${user.id}>.`);
+  }
+
   function profileCard(guildId, user) {
     const { likes, dislikes } = q.tally.get(guildId, user.id);
     const titles = q.userTitles.all(guildId, user.id).map((t) => `${EMOJI.forward} **${titleText(t.name)}**`);
@@ -76,6 +108,7 @@ function createCards({ db, permissions, guildConfig, network }) {
       `### Titles\n${titles.join('\n') || 'No titles yet.'}`,
     ];
     if (reports) blocks.push(`${EMOJI.warning} **${reports} verified scam report(s).** Use \`${guildConfig.get(guildId).prefix}check ${user.id}\`.`);
+    blocks.push(vouchBlock(guildId, user.id));
     return views.card(views.safe(user.globalName ?? user.username), blocks, {
       emoji: '', thumbnailUrl: user.displayAvatarURL({ extension: 'png', size: 256 }),
     });
@@ -176,6 +209,7 @@ function createCards({ db, permissions, guildConfig, network }) {
     async prefix(message, name, args, prefix) {
       if (name === 'like') await vote(message, args, 1, prefix);
       else if (name === 'dislike') await vote(message, args, -1, prefix);
+      else if (name === 'vouch' || name === 'unvouch') await vouch(message, args, name === 'vouch', prefix);
       else if (name === 'card') await lookup(message, args, prefix, name, profileCard);
       else if (name === 'check') await lookup(message, args, prefix, name, checkCard);
       else return false;

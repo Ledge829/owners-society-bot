@@ -34,6 +34,7 @@ Staff actions need the staff role, including for the owner.
 | `/brand set` / `reset` | owner, developer |
 | `/guide …`, `/premium …` | owner, developer |
 | `,card`, `,like`, `,dislike`, `,check` (mention, ID, username or reply) | anyone in the server |
+| `,vouch`, `,unvouch` (one vouch per person; the server owner's shows as Thunderbolt) | staff, owner |
 | `/title create` / `delete` | owner, developer |
 | `/title give` / `take`, `/scam add` | staff, owner, developer |
 | `/scam remove` | owner, developer |

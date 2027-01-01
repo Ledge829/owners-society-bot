@@ -126,6 +126,10 @@ const MIGRATIONS = [
      giveaway_id INTEGER NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (giveaway_id, user_id));`,
 
   `CREATE TABLE giveaway_settings (guild_id TEXT PRIMARY KEY, host_role_id TEXT NOT NULL);`,
+
+  `CREATE TABLE vouches (
+     guild_id TEXT NOT NULL, target_id TEXT NOT NULL, voucher_id TEXT NOT NULL, by_owner INTEGER NOT NULL,
+     created_at INTEGER NOT NULL, PRIMARY KEY (guild_id, target_id, voucher_id));`,
 ];
 
 function transaction(db, work) {

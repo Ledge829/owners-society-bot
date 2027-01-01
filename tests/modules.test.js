@@ -472,6 +472,17 @@ test('cards: one vote each, staff titles, verified scam records', async () => {
   assert.match(await last(ann, `,card ${bob}`), /\*\*0\*\* likes · 👎 \*\*1\*\*/);
   assert.match(await last(ann, `,check ${bob}`), /No verified scam reports/);
 
+  assert.match(await last(ann, `,vouch ${bob}`), /Only staff/);
+  const mod = async (content) => (await w.say('333333333333333333', content, { roles: ['staff'] })).replies;
+  assert.match(await mod(`,vouch ${bob}`), /You vouched/);
+  assert.match(await mod(`,vouch ${bob}`), /already vouched/);
+  assert.match(await mod(',vouch 333333333333333333'), /yourself/);
+  assert.match(await last(ann, `,card ${bob}`), /Thunderbolt vouch:\*\* None yet.*Staff vouches:\*\* 1 · <@333333333333333333>/);
+  await w.say('boss', `,vouch ${bob}`);
+  assert.match(await last(ann, `,card ${bob}`), /Thunderbolt vouch:\*\* ✅ Vouched.*Staff vouches:\*\* 1 ·/);
+  assert.match(await mod(`,unvouch ${bob}`), /removed your vouch/);
+  assert.match(await last(ann, `,card ${bob}`), /Staff vouches:\*\* 0/);
+
   const run = createInteractionHandler(w.services);
   const step = async (user, roles, extra) => {
     const x = interaction({
