@@ -2,7 +2,7 @@
 
 const {
   ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
-  StringSelectMenuBuilder, SectionBuilder, ThumbnailBuilder, MessageFlags,
+  StringSelectMenuBuilder, SectionBuilder, ThumbnailBuilder, MessageFlags, MediaGalleryBuilder, MediaGalleryItemBuilder,
 } = require('discord.js');
 const { EMOJI } = require('../../utils/ui');
 const brand = require('../../utils/brand');
@@ -16,7 +16,7 @@ const safe = (text) => String(text).slice(0, 60).replace(/([*_~`|\\<>@#[\]()])/g
 const text = (content) => new TextDisplayBuilder().setContent(content);
 
 /** Every card: heading, divided blocks, optional thumbnail, then the shared line and footer. */
-function card(title, blocks, { rows = [], emoji = EMOJI.logo, ephemeral = false, thumbnail = null, thumbnailUrl = null } = {}) {
+function card(title, blocks, { rows = [], emoji = EMOJI.logo, ephemeral = false, thumbnail = null, thumbnailUrl = null, image = null } = {}) {
   const container = new ContainerBuilder();
   const [first = '', ...rest] = blocks;
   const head = `## ${emoji ? `${emoji} ` : ''}${title}\n${first}`;
@@ -30,8 +30,13 @@ function card(title, blocks, { rows = [], emoji = EMOJI.logo, ephemeral = false,
   for (const block of rest) {
     container.addSeparatorComponents(new SeparatorBuilder()).addTextDisplayComponents(text(block));
   }
+  if (image) {
+    container.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(
+      new MediaGalleryItemBuilder().setURL(`attachment://${image.name}`),
+    ));
+  }
   for (const actions of rows) container.addActionRowComponents(actions);
-  const files = [...(thumb.url ? thumb.files : []), ...brand.decorate(container)];
+  const files = [...(thumb.url ? thumb.files : []), ...(image ? [image.file] : []), ...brand.decorate(container)];
   const flags = ephemeral ? MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral : MessageFlags.IsComponentsV2;
   return { components: [container], files, attachments: [], flags };
 }

@@ -25,6 +25,7 @@ Staff actions need the staff role, including for the owner.
 |---|---|
 | `,snipe [1-10]` / `,s` | anyone who can talk in the channel |
 | `,quote "text"` / reply + `,quote` | anyone |
+| `,ttt @user` (or `,tictactoe`), `,chess @user` (or reply) | anyone in the server |
 | `/setaddy`, `/mybal`, `/addy` | anyone, also in DMs and group DMs |
 | `+afk` / `,afk` / `/afk` | anyone |
 | `/network freeze` / `enable` | owner, developer |
@@ -50,6 +51,12 @@ Staff actions need the staff role, including for the owner.
 - Member counts are Discord's approximate totals. Invites are re-checked daily.
 - Quote fonts cover Latin, Greek, Cyrillic and emoji among others. For Bengali, CJK etc., add a `.ttf` to
   `assets/fonts` and add its family name to `FAMILY` in `src/modules/quote/draw.js`.
+
+## Mini games
+The challenged person accepts or declines, and a coin flip decides who goes first. Chess uses two menus
+(pick a piece, then a square); the board turns to face whoever is to move. Only the two players can press
+anything. Challenges expire after 10 minutes, tic tac toe after 30 idle minutes and chess after 24 idle
+hours. Each person can have 3 games going. Games survive restarts. Nothing is staked.
 
 ## Using wallet commands in DMs
 Developer Portal → Installation: tick **User Install** (scope `applications.commands`), save, then redeploy.
@@ -101,4 +108,5 @@ It has **not** been run against real Discord. Check this list on a private test 
 - [ ] Ticket: open → links → Done → screenshot → Send to staff → Review → Finish → role
 - [ ] `,close`, and restart the bot during the one-hour wait
 - [ ] `/userservers add`, `remove`, `/user servers`
+- [ ] `,ttt` and `,chess`: accept, play to a win, draw offer, resign, board image updates
 - [ ] `/brand set`

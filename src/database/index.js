@@ -130,6 +130,10 @@ const MIGRATIONS = [
   `CREATE TABLE vouches (
      guild_id TEXT NOT NULL, target_id TEXT NOT NULL, voucher_id TEXT NOT NULL, by_owner INTEGER NOT NULL,
      created_at INTEGER NOT NULL, PRIMARY KEY (guild_id, target_id, voucher_id));`,
+
+  `CREATE TABLE games (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT NOT NULL, kind TEXT NOT NULL, first_id TEXT NOT NULL,
+     second_id TEXT NOT NULL, status TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL);`,
 ];
 
 function transaction(db, work) {

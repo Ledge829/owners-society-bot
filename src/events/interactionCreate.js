@@ -8,7 +8,7 @@ const { parseColor, isUrl } = require('../utils/validate');
 const { extractCodes, lookupInvite } = require('../modules/network/invites');
 
 function createInteractionHandler(services) {
-  const { config, guildConfig, permissions, automod, network, tickets, snipeCommands, walletCommands, afk, brandStore, guides, premium, cards, tools, giveaways } = services;
+  const { config, guildConfig, permissions, automod, network, tickets, snipeCommands, walletCommands, afk, brandStore, guides, premium, cards, tools, giveaways, games } = services;
 
   const reply = (i, title, body) => i.reply(panel(title, body.slice(0, 3800), { ephemeral: true }));
   const deny = (i, body) => i.reply(panel('Not allowed', body, { emoji: EMOJI.warning, ephemeral: true }));
@@ -247,6 +247,7 @@ function createInteractionHandler(services) {
       if (scope === 'snipe') return snipeCommands.button(i, parts);
       if (scope === 'net') return tickets.component(i, parts);
       if (scope === 'gw') return giveaways.component(i, parts);
+      if (scope === 'tt' || scope === 'ch') return games.component(i, parts);
       if (scope === 'ck') return cards.button(i, parts);
       if (scope === 'g') return ['buy', 'close', 'confirmclose'].includes(parts[0]) ? premium.component(i, parts) : guides.component(i, parts);
     }

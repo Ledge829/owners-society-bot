@@ -793,3 +793,97 @@ test('giveaways and drops: requirements, one entry each, ending and rerolling', 
   await giveaways.endDue(client);
   assert.deepEqual(chat.at(-1).allowedMentions.users, ['c']);
 });
+
+const chess = require('../src/modules/games/chess');
+
+test('chess move generation matches the standard counts', () => {
+  const count = (s, depth) => (depth === 0 ? 1 : chess.legalMoves(s).reduce((n, m) => n + count(chess.apply(s, m), depth - 1), 0));
+  assert.equal(count(chess.start(), 4), 197281);
+  assert.equal(count(chess.fromFen('r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0'), 3), 97862);
+  assert.equal(count(chess.fromFen('8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0'), 4), 43238);
+  assert.equal(count(chess.fromFen('rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1'), 3), 62379);
+});
+
+test('chess knows how a game ends', () => {
+  assert.equal(chess.outcome(chess.start()), null);
+  assert.equal(chess.outcome(chess.fromFen('7k/5Q2/6K1/8/8/8/8/8 b - - 0')), 'stalemate');
+  assert.equal(chess.outcome(chess.fromFen('8/8/4k3/8/8/3BK3/8/8 w - - 0')), 'insufficient material');
+  assert.equal(chess.outcome(chess.fromFen('8/8/4k3/8/8/3RK3/8/8 w - - 100')), 'fifty-move rule');
+  let s = chess.start();
+  const play = (from, to) => { s = chess.apply(s, chess.legalMoves(s).find((m) => chess.square(m.from) === from && chess.square(m.to) === to)); };
+  for (let i = 0; i < 2; i += 1) { play('g1', 'f3'); play('g8', 'f6'); play('f3', 'g1'); play('f6', 'g8'); }
+  assert.equal(chess.outcome(s), 'threefold repetition');
+});
+
+function players(w) {
+  const ids = ['111111111111111111', '222222222222222222'];
+  w.client.users.fetch = async (id) => ({ id, username: id, bot: false });
+  const row = (id = 1) => {
+    const g = w.db.prepare('SELECT * FROM games WHERE id = ?').get(id);
+    return { ...g, data: JSON.parse(g.data) };
+  };
+  return { ids, row };
+}
+
+test('tic tac toe: challenge, turns, outsiders and a win', async () => {
+  const w = world();
+  const { ids: [a, b], row } = players(w);
+  assert.match((await w.say(a, `,ttt <@${a}>`)).replies, /someone else/);
+  assert.match((await w.say(a, `,ttt <@${b}>`)).replies, /challenged/);
+  assert.match(await w.click('tt:1:accept', a), /Only the person challenged/);
+  await w.click('tt:1:accept', b);
+  const { first_id: x, second_id: o } = row();
+  assert.match(await w.click('tt:1:0', o), /not your turn/);
+  assert.match(await w.click('tt:1:0', 'stranger'), /Only the two players/);
+  await w.click('tt:1:0', x);
+  assert.match(await w.click('tt:1:0', o), /taken/);
+  await w.click('tt:1:3', o);
+  await w.click('tt:1:1', x);
+  await w.click('tt:1:4', o);
+  assert.match(await w.click('tt:1:2', x), /wins!/);
+  assert.equal(row().status, 'over');
+  assert.match(await w.click('tt:1:8', o), /over/);
+});
+
+test('chess: pick a piece and a square, play to checkmate', async () => {
+  const w = world();
+  const { ids: [a, b], row } = players(w);
+  await w.say(a, `,chess <@${b}>`);
+  const accepted = await w.click('ch:1:accept', b);
+  assert.match(accepted, /Pick a piece/);
+  assert.match(accepted, /board-1-\d+\.png/);
+  const { first_id: white, second_id: black } = row();
+  const sq = (name) => 'abcdefgh'.indexOf(name[0]) + (Number(name[1]) - 1) * 8;
+  const move = async (who, from, to) => {
+    await w.click('ch:1:piece', who, { values: [String(sq(from))] });
+    return w.click('ch:1:to0', who, { values: [`${sq(from)}-${sq(to)}`] });
+  };
+  assert.match(await w.click('ch:1:piece', black, { values: ['52'] }), /not your turn/);
+  assert.match(await w.click('ch:1:to0', white, { values: ['0-63'] }), /no longer possible/);
+  await move(white, 'f2', 'f3');
+  await move(black, 'e7', 'e5');
+  await move(white, 'g2', 'g4');
+  assert.match(await move(black, 'd8', 'h4'), /Checkmate!/);
+  assert.equal(row().status, 'over');
+});
+
+test('games: draws, resigning, expiry, limit and decline', async () => {
+  const w = world();
+  const { ids: [a, b], row } = players(w);
+  await w.say(a, `,chess <@${b}>`);
+  await w.click('ch:1:accept', b);
+  await w.click('ch:1:draw', a);
+  assert.match(await w.click('ch:1:draw', a), /already offered/);
+  assert.match(await w.click('ch:1:draw', b), /Draw agreed/);
+  await w.say(a, `,chess <@${b}>`);
+  await w.click('ch:2:accept', b);
+  assert.match(await w.click('ch:2:resign', a), /resigned/);
+  await w.say(a, `,ttt <@${b}>`);
+  assert.match(await w.click('tt:3:decline', b), /declined/);
+  await w.say(a, `,ttt <@${b}>`);
+  w.db.prepare('UPDATE games SET updated_at = 0 WHERE id = 4').run();
+  assert.match(await w.click('tt:4:accept', b), /expired/);
+  for (let i = 0; i < 3; i += 1) await w.say(a, `,ttt <@${b}>`);
+  assert.match((await w.say(a, `,ttt <@${b}>`)).replies, /already have 3/);
+  assert.equal(row(5).status, 'pending');
+});
